@@ -97,6 +97,24 @@ async function handleDatabase(request, env, user, url) {
       await sdb(env, "/v1/kv/" + enc("user:" + user.id + ":" + body.key), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value: body.value }) });
       return json({ ok: true });
     }
+    const base = "/api/platform/database";
+    const parts = url.pathname.slice(base.length).split("/").filter(Boolean);
+    if (parts[0] === "tables" && parts.length === 1 && request.method === "GET") return json({ tables: await sdb(env, "/v1/tables") || [] });
+    if (parts[0] === "tables" && parts.length === 2 && request.method === "POST") {
+      const name = decodeURIComponent(parts[1]); const body = await request.json();
+      if (!/^[a-zA-Z][a-zA-Z0-9_]{0,62}$/.test(name) || !Array.isArray(body.columns) || !body.columns.length || body.columns.length > 100 || body.columns.some(c => typeof c !== "string" || !/^[a-zA-Z][a-zA-Z0-9_]{0,62}$/.test(c))) return json({ error: "Provide a valid table name and 1–100 valid column names." }, 400);
+      await sdb(env, "/v1/tables/" + enc(name), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ columns: body.columns }) });
+      return json({ ok: true }, 201);
+    }
+    if (parts[0] === "tables" && parts.length === 2 && request.method === "GET") return json(await sdb(env, "/v1/tables/" + enc(decodeURIComponent(parts[1]))));
+    if (parts[0] === "tables" && parts.length === 3 && parts[2] === "rows" && request.method === "POST") {
+      const body = await request.json(); if (!body.row || typeof body.row !== "object" || Array.isArray(body.row)) return json({ error: "row must be a JSON object." }, 400);
+      return json(await sdb(env, "/v1/tables/" + enc(decodeURIComponent(parts[1])) + "/rows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) }), 201);
+    }
+    if (parts[0] === "query" && parts.length === 1 && request.method === "POST") {
+      const body = await request.json(); if (typeof body.statement !== "string" || !body.statement.trim() || body.statement.length > 100000) return json({ error: "Provide an SDBQL statement (max 100,000 characters)." }, 400);
+      return json(await sdb(env, "/v1/query", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ statement: body.statement }) }));
+    }
     return json({ error: "Database endpoint not found." }, 404);
   } catch (error) { return json({ error: error.message || "Database operation failed." }, 502); }
 }
