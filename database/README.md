@@ -20,7 +20,7 @@ cargo run --release -- --db ./data/sendvanta.sdb serve --bind 0.0.0.0:8787
 
 The API health endpoint is `GET /health`. All data endpoints require `Authorization: Bearer $SDB_API_TOKEN`.
 
-In Sendvanta production, the API runs inside a Cloudflare Container managed by the `SandeepDatabaseContainer` Durable Object. The Worker calls it through the internal `SANDEEP_DB` binding; there is no public database URL and no `SDB_API_URL` or manually supplied API token. The Durable Object creates and persists a private internal API token and injects it into the container.
+In Sendvanta production, the Worker runs the Sandeep Database API directly inside a SQLite-backed Cloudflare Durable Object (`SandeepDatabase`). The `SANDEEP_DB` binding routes each database ID to a separate durable instance. The production API does not need Docker, a container image, `SDB_API_URL`, or a manually supplied database API token. Cloudflare Durable Object storage is metered and subject to Cloudflare plan limits.
 
 ### Key/value API
 
@@ -55,7 +55,7 @@ docker run -d --name sendvanta-sandeep-db -p 8787:8787 \
   -e SDB_API_TOKEN="$SDB_API_TOKEN" sendvanta-sandeep-db
 ```
 
-**Persistence warning:** The Rust engine currently writes its append-only log to the container's local filesystem. Cloudflare Container local disks are ephemeral, so data is not safe across container replacement until Telegram-backed checkpoint/WAL recovery is implemented and tested. The API is now internally connected, but do not use this database as production durable storage yet.
+**Production runtime:** Database records are stored in Durable Object SQLite storage rather than a container's local filesystem. This removes the ephemeral-container-disk issue. Confirm the Cloudflare account's current Durable Objects pricing and limits before production-scale use.
 
 Sendvanta Auth and Email still use the existing Turso adapter. They must not be switched off until a complete table/query adapter and data-preserving migration have been implemented and verified.
 
