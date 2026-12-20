@@ -164,3 +164,24 @@ Google OAuth must authorize both the existing workspace callback above and the p
 - Pushes to `main` run the GitHub Actions deployment workflow. The workflow validates required auth/email configuration, syncs runtime secrets, applies the isolated migration, deploys Worker/static assets and verifies health including Turnstile and transactional email readiness.
 
 The 500-send cap is an application safety limit, not a promise of Google's quota. Gmail API sending must comply with Google policies and applicable anti-spam and privacy requirements. Obtain appropriate recipient consent and honor unsubscribe requests.
+
+
+## Sandeep Database and Sandeep Storage
+
+The existing dashboard now links to **Database & Storage** at `/platform.html`. The new authenticated APIs are served by the existing Worker:
+
+- `GET /api/platform/database/health`
+- `GET /api/platform/database/kv`
+- `PUT /api/platform/database/kv` with `{"key":"name","value":"text"}`
+- `GET/POST /api/platform/storage` — list/create buckets
+- `GET/DELETE /api/platform/storage/:bucket` — list objects/delete an empty bucket
+- `PUT/GET/DELETE /api/platform/storage/:bucket/:key` — upload/download/delete objects
+
+Database values are namespaced per Sendvanta user. Storage metadata is stored in Sandeep Database; file payloads are sent to the configured private Telegram channel. The Telegram Bot API file download limit means this adapter is limited to 20 MB per object. Configure these optional GitHub Actions secrets to enable the new modules:
+
+- `SDB_API_URL` — public HTTPS base URL for the persistent Sandeep Database API.
+- `SDB_API_TOKEN` — the matching Sandeep Database bearer token.
+- `TELEGRAM_BOT_TOKEN` — bot token for the storage bot.
+- `TELEGRAM_STORAGE_CHAT_ID` — private channel ID; add the bot to that channel with permission to post.
+
+These modules require the Sandeep Database Rust service to be running on a persistent host with durable disk. A Cloudflare Worker cannot host the database's local append-only file. The current Auth and Email implementation still uses the existing Turso adapter; these additions do not yet migrate Auth/Email records off Turso. Do not remove the current Turso configuration until a separate data-preserving migration of those services is completed.
