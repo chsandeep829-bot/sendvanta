@@ -49,7 +49,7 @@ async function handleStorage(request, env, user, url) {
   let parts;
   try {
     parts = url.pathname.slice(prefix.length).split("/").filter(Boolean).map(decodeURIComponent);
-    if (user.bucket_name && parts.length && parts[0] !== user.bucket_name && parts[0] !== 'keys') return json({ error: 'This API key is restricted to bucket: ' + user.bucket_name }, 403);
+    if (user.bucket_name && parts.length && parts[0] !== user.bucket_name) return json({ error: 'This API key is restricted to bucket: ' + user.bucket_name }, 403);
     if (user.bucket_name && parts.length === 0 && request.method !== 'GET') return json({ error: 'This API key can access only its assigned bucket.' }, 403);
     if (parts.length === 1 && parts[0] === 'keys' && request.method === 'GET') {
       const all = await sdb(env, '/v1/kv?prefix=' + enc('sendvanta:storage:' + user.id + ':credential:'));
