@@ -1213,14 +1213,15 @@ export default { async fetch(request, env) {
   const isEmailsApi = routePath === "/v1/emails";
   const isDatabaseApi = routePath.startsWith("/v1/database/");
   const isProjectAuthApi = routePath.startsWith("/v1/auth/");
+  const isStorageApi = routePath.startsWith("/api/platform/storage");
   const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Storage-API-Key, X-Storage-Secret",
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin"
   };
-  if ((isEmailsApi || isProjectAuthApi || isDatabaseApi) && request.method === "OPTIONS") {
+  if ((isEmailsApi || isProjectAuthApi || isDatabaseApi || isStorageApi) && request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
   let db;
@@ -1230,7 +1231,7 @@ export default { async fetch(request, env) {
       ? new Request(new URL(routePath + requestUrl.search, requestUrl), request)
       : request;
     const response = await handle(normalizedRequest, { ...env, DB: db });
-    if (isEmailsApi || isProjectAuthApi || isDatabaseApi) {
+    if (isEmailsApi || isProjectAuthApi || isDatabaseApi || isStorageApi) {
       const headers = new Headers(response.headers);
       const appliedCors = (isProjectAuthApi || isDatabaseApi) ? { ...corsHeaders, "Access-Control-Allow-Origin": request.headers.get("Origin") || "null" } : corsHeaders;
       for (const [name, value] of Object.entries(appliedCors)) headers.set(name, value);
