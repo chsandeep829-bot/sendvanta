@@ -1,4 +1,5 @@
 import { createTursoDb } from "./turso-db.js";
+import { platformServices } from "./services/platform-services.js";
 const COOKIE = "__Host-resend_session";
 const STATE_COOKIE = "__Host-resend_oauth";
 const TURNSTILE_COOKIE = "__Host-sendvanta_turnstile";
@@ -357,6 +358,8 @@ async function sendGmailMessage({user, accountId, to, subject, message, htmlMess
 }
 
 async function handle(request, env) {
+  const platformUrl = new URL(request.url);
+  if (platformUrl.pathname.startsWith("/api/platform/")) return platformServices(request, env, await sessionUser(request, env), platformUrl);
   const url = new URL(request.url);
   if (url.pathname === "/v1/emails/") url.pathname = "/v1/emails";
   const redirectUri = url.origin + "/auth/google/callback";
