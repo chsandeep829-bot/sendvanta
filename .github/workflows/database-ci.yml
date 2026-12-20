@@ -1,0 +1,28 @@
+name: Sandeep Database CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "database/**"
+      - ".github/workflows/database-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "database/**"
+      - ".github/workflows/database-ci.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: database
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: database
+      - run: cargo test --all-targets
+      - run: cargo build --release
