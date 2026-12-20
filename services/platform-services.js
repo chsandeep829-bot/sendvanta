@@ -91,7 +91,7 @@ async function handleDatabase(request, env, user, url) {
       const r = await fetch(env.SDB_API_URL.replace(/\/+$/, "") + "/health");
       return json({ online: r.ok, message: (await r.text()).slice(0, 160) }, r.ok ? 200 : 502);
     }
-    if (url.pathname === "/api/platform/database/kv" && request.method === "GET") return json({ items: await sdb(env, "/v1/kv") });
+    if (url.pathname === "/api/platform/database/kv" && request.method === "GET") { const all = await sdb(env, "/v1/kv"); const prefix = "user:" + user.id + ":"; return json({ items: (all || []).filter(x => x.key.startsWith(prefix)).map(x => ({ key: x.key.slice(prefix.length), value: x.value })) }); }
     if (url.pathname === "/api/platform/database/kv" && request.method === "PUT") {
       const body = await request.json(); if (typeof body.key !== "string" || !body.key || body.key.length > 240 || typeof body.value !== "string") return json({ error: "Provide a key (max 240 characters) and string value." }, 400);
       await sdb(env, "/v1/kv/" + enc("user:" + user.id + ":" + body.key), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value: body.value }) });
