@@ -93,59 +93,45 @@ async function handleStorage(request, env, user, url) {
   } catch (error) { return json({ error: error.message || "Storage operation failed." }, 502); }
 }
 async function handleDatabase(request, env, user, url) {
-  if (!user) return json({ error: "Sign in to use Sandeep Database." }, 401);
+  if (!user) return json({ error: "Sign in to manage Sandeep Database." }, 401);
+  const root = "catalog:user:" + user.id + ":database:";
   try {
-    if (url.pathname === "/api/platform/database/health" && request.method === "GET") {
-      const result = await sdb(env, "/health");
-      return json({ online: result?.status === "ok", message: result }, result?.status === "ok" ? 200 : 502);
+    if (url.pathname === "/api/platform/database/databases" && request.method === "GET") {
+      const all = await sdb(env, "/v1/kv");
+      const databases = (all || []).filter(row => row.key.startsWith(root)).map(row => {
+        try { return JSON.parse(row.value); } catch { return null; }
+      }).filter(Boolean).map(db => ({ name: db.name, id: db.id, created_at: db.created_at, url: new URL("/v1/database/" + encodeURIComponent(db.name), url.origin).toString() }));
+      return json({ databases });
     }
-    if (url.pathname === "/api/platform/database/kv" && request.method === "GET") { const all = await sdb(env, "/v1/kv"); const prefix = "user:" + user.id + ":"; return json({ items: (all || []).filter(x => x.key.startsWith(prefix)).map(x => ({ key: x.key.slice(prefix.length), value: x.value })) }); }
-    if (url.pathname === "/api/platform/database/kv" && request.method === "PUT") {
-      const body = await request.json(); if (typeof body.key !== "string" || !body.key || body.key.length > 240 || typeof body.value !== "string") return json({ error: "Provide a key (max 240 characters) and string value." }, 400);
-      await sdb(env, "/v1/kv/" + enc("user:" + user.id + ":" + body.key), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value: body.value }) });
-      return json({ ok: true });
-    }
-    const base = "/api/platform/database";
-    const parts = url.pathname.slice(base.length).split("/").filter(Boolean);
-    const tablePrefix = await userTablePrefix(user.id);
-    if (parts[0] === "tables" && parts.length === 1 && request.method === "GET") {
-      const tables = await sdb(env, "/v1/tables") || [];
-      return json({ tables: tables.filter(t => t.name.startsWith(tablePrefix)).map(t => ({ ...t, name: t.name.slice(tablePrefix.length) })) });
-    }
-    if (parts[0] === "tables" && parts.length === 2 && request.method === "POST") {
-      const name = decodeURIComponent(parts[1]); const body = await request.json();
-      if (!/^[a-zA-Z][a-zA-Z0-9_]{0,62}$/.test(name) || !Array.isArray(body.columns) || !body.columns.length || body.columns.length > 100 || body.columns.some(c => typeof c !== "string" || !/^[a-zA-Z][a-zA-Z0-9_]{0,62}$/.test(c))) return json({ error: "Provide a valid table name and 1–100 valid column names." }, 400);
-      await sdb(env, "/v1/tables/" + enc(tablePrefix + name), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ columns: body.columns }) });
-      return json({ ok: true }, 201);
-    }
-    if (parts[0] === "tables" && parts.length === 2 && request.method === "GET") return json(await sdb(env, "/v1/tables/" + enc(tablePrefix + decodeURIComponent(parts[1]))));
-    if (parts[0] === "tables" && parts.length === 3 && parts[2] === "rows" && request.method === "POST") {
-      const body = await request.json(); if (!body.row || typeof body.row !== "object" || Array.isArray(body.row)) return json({ error: "row must be a JSON object." }, 400);
-      return json(await sdb(env, "/v1/tables/" + enc(tablePrefix + decodeURIComponent(parts[1])) + "/rows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) }), 201);
-    }
-    if (parts[0] === "tables" && parts.length === 4 && parts[2] === "rows" && /^\d+$/.test(parts[3]) && request.method === "PUT") {
-      const body = await request.json(); if (!body.row || typeof body.row !== "object" || Array.isArray(body.row)) return json({ error: "row must be a JSON object." }, 400);
-      await sdb(env, "/v1/tables/" + enc(tablePrefix + decodeURIComponent(parts[1])) + "/rows/" + parts[3], { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) });
-      return json({ ok: true });
-    }
-    if (parts[0] === "tables" && parts.length === 4 && parts[2] === "rows" && /^\d+$/.test(parts[3]) && request.method === "DELETE") {
-      await sdb(env, "/v1/tables/" + enc(tablePrefix + decodeURIComponent(parts[1])) + "/rows/" + parts[3], { method: "DELETE" });
-      return json({ ok: true });
-    }
-    if (parts[0] === "query" && parts.length === 1 && request.method === "POST") {
+    if (url.pathname === "/api/platform/database/databases" && request.method === "POST") {
       const body = await request.json();
-      if (typeof body.statement !== "string" || !body.statement.trim() || body.statement.length > 100000) return json({ error: "Provide an SDBQL statement (max 100,000 characters)." }, 400);
-      const statement = body.statement.trim().replace(/;$/, "").trim();
-      let match, scopedStatement;
-      if ((match = statement.match(/^SELECT\s+\*\s+FROM\s+([A-Za-z][A-Za-z0-9_]{0,39})$/i))) scopedStatement = "SELECT * FROM " + tablePrefix + match[1];
-      else if ((match = statement.match(/^INSERT\s+INTO\s+([A-Za-z][A-Za-z0-9_]{0,39})\s+JSON\s+([\s\S]+)$/i))) scopedStatement = "INSERT INTO " + tablePrefix + match[1] + " JSON " + match[2];
-      else if ((match = statement.match(/^UPDATE\s+([A-Za-z][A-Za-z0-9_]{0,39})\s+SET\s+JSON\s+([\s\S]+)\s+WHERE\s+id\s*=\s*(\d+)$/i))) scopedStatement = "UPDATE " + tablePrefix + match[1] + " SET JSON " + match[2] + " WHERE id = " + match[3];
-      else if ((match = statement.match(/^DELETE\s+FROM\s+([A-Za-z][A-Za-z0-9_]{0,39})\s+WHERE\s+id\s*=\s*(\d+)$/i))) scopedStatement = "DELETE FROM " + tablePrefix + match[1] + " WHERE id = " + match[2];
-      else return json({ error: "Unsupported or unsafe SDBQL statement. Use SELECT, INSERT, UPDATE or DELETE against one of your own tables." }, 400);
-      return json(await sdb(env, "/v1/query", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ statement: scopedStatement }) }));
+      const name = String(body.name || "").trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9_-]{1,47}$/.test(name)) return json({ error: "Database name must be 2–48 lowercase letters, numbers, underscores or hyphens." }, 400);
+      const userKey = root + name;
+      if (await sdb(env, "/v1/kv/" + enc(userKey))) return json({ error: "You already have a database with this name." }, 409);
+      const globalKey = "catalog:database-name:" + name;
+      if (await sdb(env, "/v1/kv/" + enc(globalKey))) return json({ error: "That database name is already in use. Choose another name." }, 409);
+      const db = { id: crypto.randomUUID(), name, owner_id: user.id, created_at: new Date().toISOString() };
+      const value = JSON.stringify(db);
+      await sdb(env, "/v1/kv/" + enc(globalKey), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value }) });
+      await sdb(env, "/v1/kv/" + enc(userKey), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value }) });
+      return json({ database: { name, id: db.id, created_at: db.created_at, url: new URL("/v1/database/" + encodeURIComponent(name), url.origin).toString() } }, 201);
     }
-    return json({ error: "Database endpoint not found." }, 404);
-  } catch (error) { return json({ error: error.message || "Database operation failed." }, 502); }
+    const parts = url.pathname.slice("/api/platform/database/databases/".length).split("/").filter(Boolean).map(decodeURIComponent);
+    if (url.pathname.startsWith("/api/platform/database/databases/") && parts.length === 2 && parts[1] === "keys" && request.method === "POST") {
+      const name = parts[0];
+      const row = await sdb(env, "/v1/kv/" + enc(root + name));
+      if (!row) return json({ error: "Database not found in your account." }, 404);
+      const db = JSON.parse(row.value);
+      const raw = "sdb_live_" + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+      const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+      const hashText = btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+      const record = { database_id: db.id, owner_id: user.id, created_at: new Date().toISOString(), revoked: false };
+      await sdb(env, "/v1/kv/" + enc("catalog:api-key:" + hashText), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value: JSON.stringify(record) }) });
+      return json({ api_key: raw, database: name, url: new URL("/v1/database/" + encodeURIComponent(name), url.origin).toString(), warning: "Copy this key now. It cannot be shown again." }, 201);
+    }
+    return json({ error: "Database management endpoint not found." }, 404);
+  } catch (error) { return json({ error: error.message || "Database management failed." }, 502); }
 }
 export async function platformServices(request, env, user, url) {
   if (url.pathname.startsWith("/api/platform/storage")) return handleStorage(request, env, user, url);
