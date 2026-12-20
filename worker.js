@@ -393,11 +393,16 @@ async function publicDatabaseApi(request, env, url) {
     const database = await catalogRead(env, "catalog:database-name:" + databaseName);
     if (!database) return json({ error: "Database not found." }, 404);
     const auth = request.headers.get("Authorization") || "";
-    const match = auth.match(/^Bearer (sdb_live_[A-Za-z0-9_-]{32,})$/);
-    if (!match) return json({ error: "A database-specific Sandeep Database API key is required." }, 401);
-    const keyHash = await sha256(match[1]);
-    const keyRecord = await catalogRead(env, "catalog:api-key:" + keyHash);
-    if (!keyRecord || keyRecord.revoked || keyRecord.owner_id !== database.owner_id || keyRecord.database_id !== database.id) return json({ error: "Invalid or revoked API key for this database." }, 401);
+    const match = auth.match(/^Bearer (sdb_live_[A-Za-z0-9_-]{32,}|sv_live_[A-Za-z0-9_-]{32,})$/);
+    if (!match) return json({ error: "Provide a valid Sendvanta universal API key or a database-specific API key." }, 401);
+    if (match[1].startsWith("sv_live_")) {
+      const user = await apiKeyUser(request, env);
+      if (!user || user.id !== database.owner_id) return json({ error: "This universal API key does not own this database." }, 403);
+    } else {
+      const keyHash = await sha256(match[1]);
+      const keyRecord = await catalogRead(env, "catalog:api-key:" + keyHash);
+      if (!keyRecord || keyRecord.revoked || keyRecord.owner_id !== database.owner_id || keyRecord.database_id !== database.id) return json({ error: "Invalid or revoked API key for this database." }, 401);
+    }
     const path = parts.slice(1);
     const target = (route, init = {}) => databaseInternalFetch(env, "database-" + database.id, route, init);
     if (path.length === 1 && path[0] === "health" && request.method === "GET") {
@@ -461,7 +466,24 @@ async function publicDatabaseApi(request, env, url) {
 async function handle(request, env) {
   const platformUrl = new URL(request.url);
   if (platformUrl.pathname.startsWith("/api/platform/")) return platformServices(request, env, await sessionUser(request, env), platformUrl);
-  const url = new URL(request.url);
+  let url = new URL(request.url);
+  // Unified API gateway: one existing Sendvanta API key (sv_live_) authenticates
+  // requests across Auth, Email, Database and Storage.
+  if (url.pathname === "/v1/email" || url.pathname.startsWith("/v1/email/")) {
+    url.pathname = "/v1/emails" + url.pathname.slice("/v1/email".length);
+    request = new Request(url, request);
+  }
+  if (url.pathname === "/v1/storage" || url.pathname.startsWith("/v1/storage/")) {
+    const user = await apiKeyUser(request, env);
+    if (!user) return json({ error: "A valid Sendvanta universal Bearer API key is required." }, 401);
+    url.pathname = "/api/platform/storage" + url.pathname.slice("/v1/storage".length);
+    return platformServices(new Request(url, request), env, user, url);
+  }
+  if (url.pathname === "/v1/auth/me" && request.method === "GET") {
+    const user = await apiKeyUser(request, env);
+    if (!user) return json({ error: "A valid Sendvanta universal Bearer API key is required." }, 401);
+    return json({ user: { id: user.id, email: user.email, name: user.name, picture: user.picture } });
+  }
   if (url.pathname.startsWith("/v1/database/")) return publicDatabaseApi(request, env, url);
   if (url.pathname === "/v1/emails/") url.pathname = "/v1/emails";
   const redirectUri = url.origin + "/auth/google/callback";
@@ -1210,10 +1232,10 @@ async function handle(request, env) {
 export default { async fetch(request, env) {
   const requestUrl = new URL(request.url);
   const routePath = requestUrl.pathname.replace(/\/+$/, "") || "/";
-  const isEmailsApi = routePath === "/v1/emails";
+  const isEmailsApi = routePath === "/v1/emails" || routePath === "/v1/email" || routePath.startsWith("/v1/email/");
   const isDatabaseApi = routePath.startsWith("/v1/database/");
   const isProjectAuthApi = routePath.startsWith("/v1/auth/");
-  const isStorageApi = routePath.startsWith("/api/platform/storage");
+  const isStorageApi = routePath.startsWith("/api/platform/storage") || routePath === "/v1/storage" || routePath.startsWith("/v1/storage/");
   const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
