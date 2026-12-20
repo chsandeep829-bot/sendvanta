@@ -48,7 +48,10 @@ export class SandeepDatabase extends DurableObject {
 
     if (parts[0] === "v1" && parts[1] === "kv") {
       if (parts.length === 2 && method === "GET") {
-        const rows = sql.exec("SELECT key, value FROM sdb_kv ORDER BY key").toArray();
+        const prefix = url.searchParams.get("prefix");
+        const rows = prefix === null
+          ? sql.exec("SELECT key, value FROM sdb_kv ORDER BY key").toArray()
+          : sql.exec("SELECT key, value FROM sdb_kv WHERE substr(key, 1, length(?)) = ? ORDER BY key", prefix, prefix).toArray();
         return json(rows);
       }
       if (parts.length === 3) {
