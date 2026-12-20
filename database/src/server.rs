@@ -102,6 +102,20 @@ async fn insert_row(State(state): State<ApiState>, headers: HeaderMap, AxumPath(
     let id=db.insert(&name,body.row).map_err(internal)?;
     Ok((StatusCode::CREATED,Json(serde_json::json!({"id":id}))))
 }
+async fn update_row(State(state): State<ApiState>, headers: HeaderMap, AxumPath((name, id)): AxumPath<(String, u64)>, Json(body): Json<InsertRow>)
+    -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
+    if !authorized(&headers, &state) { return Err(unauthorized()); }
+    let mut db = state.db.lock().map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Database lock poisoned".into() })))?;
+    if db.update_row(&name, id, body.row).map_err(internal)? { Ok(StatusCode::NO_CONTENT) }
+    else { Err((StatusCode::NOT_FOUND, Json(ErrorResponse { error: "Row not found".into() }))) }
+}
+async fn delete_row(State(state): State<ApiState>, headers: HeaderMap, AxumPath((name, id)): AxumPath<(String, u64)>)
+    -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
+    if !authorized(&headers, &state) { return Err(unauthorized()); }
+    let mut db = state.db.lock().map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Database lock poisoned".into() })))?;
+    if db.delete_row(&name, id).map_err(internal)? { Ok(StatusCode::NO_CONTENT) }
+    else { Err((StatusCode::NOT_FOUND, Json(ErrorResponse { error: "Row not found".into() }))) }
+}
 async fn query(State(state): State<ApiState>, headers: HeaderMap, Json(body): Json<QueryBody>)
     -> Result<Json<Value>, (StatusCode, Json<ErrorResponse>)> {
     if !authorized(&headers, &state) { return Err(unauthorized()); }
@@ -125,6 +139,7 @@ pub async fn serve(path: PathBuf, bind: String) -> Result<(), Box<dyn std::error
         .route("/v1/tables",get(list_tables))
         .route("/v1/tables/{name}",get(get_table).post(create_table))
         .route("/v1/tables/{name}/rows",post(insert_row))
+        .route("/v1/tables/{name}/rows/{id}",put(update_row).delete(delete_row))
         .route("/v1/query",post(query))
         .with_state(state);
     let listener=tokio::net::TcpListener::bind(&bind).await?;
