@@ -129,12 +129,20 @@ async function handleDatabase(request, env, user, url) {
       return json({ ok: true });
     }
     if (parts[0] === "tables" && parts.length === 4 && parts[2] === "rows" && /^\d+$/.test(parts[3]) && request.method === "DELETE") {
-      await sdb(env, "/v1/tables/" + enc(decodeURIComponent(parts[1])) + "/rows/" + parts[3], { method: "DELETE" });
+      await sdb(env, "/v1/tables/" + enc(tablePrefix + decodeURIComponent(parts[1])) + "/rows/" + parts[3], { method: "DELETE" });
       return json({ ok: true });
     }
     if (parts[0] === "query" && parts.length === 1 && request.method === "POST") {
-      const body = await request.json(); if (typeof body.statement !== "string" || !body.statement.trim() || body.statement.length > 100000) return json({ error: "Provide an SDBQL statement (max 100,000 characters)." }, 400);
-      return json(await sdb(env, "/v1/query", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ statement: body.statement }) }));
+      const body = await request.json();
+      if (typeof body.statement !== "string" || !body.statement.trim() || body.statement.length > 100000) return json({ error: "Provide an SDBQL statement (max 100,000 characters)." }, 400);
+      const statement = body.statement.trim().replace(/;$/, "").trim();
+      let match, scopedStatement;
+      if ((match = statement.match(/^SELECT\\s+\\*\\s+FROM\\s+([A-Za-z][A-Za-z0-9_]{0,39})$/i))) scopedStatement = "SELECT * FROM " + tablePrefix + match[1];
+      else if ((match = statement.match(/^INSERT\\s+INTO\\s+([A-Za-z][A-Za-z0-9_]{0,39})\\s+JSON\\s+([\\s\\S]+)$/i))) scopedStatement = "INSERT INTO " + tablePrefix + match[1] + " JSON " + match[2];
+      else if ((match = statement.match(/^UPDATE\\s+([A-Za-z][A-Za-z0-9_]{0,39})\\s+SET\\s+JSON\\s+([\\s\\S]+)\\s+WHERE\\s+id\\s*=\\s*(\\d+)$/i))) scopedStatement = "UPDATE " + tablePrefix + match[1] + " SET JSON " + match[2] + " WHERE id = " + match[3];
+      else if ((match = statement.match(/^DELETE\\s+FROM\\s+([A-Za-z][A-Za-z0-9_]{0,39})\\s+WHERE\\s+id\\s*=\\s*(\\d+)$/i))) scopedStatement = "DELETE FROM " + tablePrefix + match[1] + " WHERE id = " + match[2];
+      else return json({ error: "Unsupported or unsafe SDBQL statement. Use SELECT, INSERT, UPDATE or DELETE against one of your own tables." }, 400);
+      return json(await sdb(env, "/v1/query", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ statement: scopedStatement }) }));
     }
     return json({ error: "Database endpoint not found." }, 404);
   } catch (error) { return json({ error: error.message || "Database operation failed." }, 502); }
