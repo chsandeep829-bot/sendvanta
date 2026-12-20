@@ -230,3 +230,38 @@ Error responses contain JSON with an `error` message. Some send failures also in
 | DELETE | `/api/keys/{id}` | Dashboard session | Revoke your own API key |
 
 The API key management endpoints are dashboard/session endpoints, not public Bearer-token endpoints.
+
+
+## Sandeep Storage API credentials
+
+Create a Storage API Key and Storage Secret while signed in:
+
+```http
+POST /api/platform/storage/keys
+Content-Type: application/json
+
+{"name":"My application"}
+```
+
+The response contains `key.api_key` and `key.storage_secret`. Save the secret immediately; it is returned only once.
+
+List key metadata (secrets are never returned):
+
+```http
+GET /api/platform/storage/keys
+```
+
+Revoke a credential:
+
+```http
+DELETE /api/platform/storage/keys/{id}
+```
+
+Use a generated credential on Storage API requests with both headers:
+
+```http
+X-Storage-API-Key: sst_live_...
+X-Storage-Secret: sssec_live_...
+```
+
+Storage credentials are scoped to the account that created them. Keep the secret private and use HTTPS.
