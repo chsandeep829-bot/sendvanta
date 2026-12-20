@@ -309,6 +309,10 @@ iZ1/8dq/gKETrVg60Su18zjIhG4jKHUrxpAXnkZfB5CR9MVbql39o2sqpHgc
       <button data-page="api">Email API</button>
       <button data-page="settings">Settings</button>
     </div>
+    <button type="button" class="menu-group-toggle" data-menu-group="api" aria-expanded="false" aria-controls="apiMenu">API <span aria-hidden="true">＋</span></button>
+    <div class="menu-submenu" id="apiMenu" hidden>
+      <button data-page="unifiedApi">Unified API &amp; Documentation</button>
+    </div>
   </nav>
   <section class="notification-panel" id="notificationPanel" aria-label="Recent notifications">
     <div class="notification-head"><strong>Notifications</strong><button id="markAllRead">Mark all read</button></div>
@@ -590,6 +594,91 @@ if (!response.ok) {
  <div class="heading"><div><div class="eyebrow">AUDIENCE</div><h1>Contacts.</h1><p class="sub">Manage individual contacts and their consent status. No bulk campaign sending is enabled.</p></div></div>
  <article class="card"><h2 class="section-title">Add / update contact</h2><div class="two-col"><div class="field"><label for="contactEmail">EMAIL</label><input id="contactEmail" type="email" placeholder="person@example.com"></div><div class="field"><label for="contactName">NAME</label><input id="contactName" maxlength="120" placeholder="Contact name"></div></div><div class="field"><label for="contactConsent">CONSENT STATUS</label><select id="contactConsent"><option value="unknown">Unknown — do not campaign</option><option value="subscribed">Subscribed — consent recorded</option><option value="unsubscribed">Unsubscribed</option></select></div><button class="btn dark" onclick="saveContact()">Save contact</button></article>
  <article class="card section"><h2 class="section-title">Contact list</h2><div id="contactList" class="empty">Loading contacts…</div></article>
+</section>
+<section class="page" id="unifiedApi">
+ <div class="heading"><div><div class="eyebrow">DEVELOPER PLATFORM / ALL FOUR SERVICES</div><h1>One API. Four services.</h1><p class="sub">A single Sendvanta HTTPS base domain and one documentation hub for Authentication, Email, Database and Storage.</p></div></div>
+ <article class="card section">
+  <h2 class="section-title">API connection overview</h2>
+  <p class="hint">All four services are available through the same Sendvanta domain. Each service keeps its own credential type and permissions; there is not one shared master key. Create credentials in the relevant service dashboard and keep secret keys on your backend.</p>
+  <pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#092238;color:#dff8ff;padding:14px;border-radius:9px">Base URL: https://sendvanta.s-d.us.ci</pre>
+  <div class="tablewrap"><table class="table"><thead><tr><th>Service</th><th>Credential</th><th>Main endpoint</th></tr></thead><tbody>
+   <tr><td>Authentication</td><td><code>sv_auth_…</code> project key</td><td><code>/v1/auth/…</code></td></tr>
+   <tr><td>Email</td><td><code>sv_live_…</code> Email API key</td><td><code>POST /v1/emails</code></td></tr>
+   <tr><td>Database</td><td><code>sdb_live_…</code> database-specific key</td><td><code>/v1/database/{database}/…</code></td></tr>
+   <tr><td>Storage</td><td><code>sst_live_…</code> API key + <code>sssec_live_…</code> secret</td><td><code>/api/platform/storage/…</code></td></tr>
+  </tbody></table></div>
+ </article>
+ <article class="card section">
+  <h2 class="section-title">1. Authentication API</h2>
+  <p>Use a project key created under Authentication → Projects. The browser SDK is available at <code>/sendvanta-auth.js</code>. The project key identifies a project and is publishable; for higher assurance, proxy calls through your backend.</p>
+  <pre>Authorization: Bearer sv_auth_YOUR_PROJECT_KEY
+Content-Type: application/json
+
+POST /v1/auth/signup
+{"email":"person@example.com","password":"strong-password","name":"Person"}
+
+POST /v1/auth/login
+{"email":"person@example.com","password":"strong-password"}
+
+POST /v1/auth/session
+{"token":"USER_SESSION_TOKEN"}
+
+POST /v1/auth/logout
+{"token":"USER_SESSION_TOKEN"}</pre>
+  <p>OAuth start routes: <code>GET /v1/auth/oauth/google?project_id=…&amp;redirect_uri=…</code> and <code>GET /v1/auth/oauth/github?project_id=…&amp;redirect_uri=…</code>. Exchange the returned one-time code using <code>POST /v1/auth/oauth/exchange</code> with <code>{"code":"ONE_TIME_CODE"}</code>. The redirect hostname must be HTTPS and allowlisted in that project.</p>
+  <p class="hint">Full setup and SDK examples: <a href="https://github.com/chsandeep829-bot/sendvanta/blob/main/AUTHENTICATION.md" target="_blank" rel="noopener">Authentication documentation</a>.</p>
+ </article>
+ <article class="card section">
+  <h2 class="section-title">2. Email API</h2>
+  <p>Use an Email API key created under Email → Email API. Keep this key server-side. A Gmail mailbox must already be connected to the Sendvanta account that owns the key.</p>
+  <pre>POST /v1/emails
+Authorization: Bearer sv_live_YOUR_EMAIL_API_KEY
+Content-Type: application/json
+
+{"to":"customer@example.com","subject":"Hello","text":"Sent with Sendvanta."}</pre>
+  <p>Template requests can use <code>template_key</code> and <code>variables</code>; private saved templates can use <code>template_id</code>. Optionally specify <code>account_id</code> to choose a connected mailbox.</p>
+  <p><button class="btn dark" type="button" onclick="go('api');loadApiKeys()">Open Email API keys &amp; full documentation →</button></p>
+ </article>
+ <article class="card section">
+  <h2 class="section-title">3. Database API</h2>
+  <p>Create a database and generate its database-specific key under Database → Sandeep Database. Each key is limited to its database. Replace <code>{database}</code> with the database name shown in your dashboard.</p>
+  <pre>Base: https://sendvanta.s-d.us.ci/v1/database/{database}
+Authorization: Bearer sdb_live_YOUR_DATABASE_KEY
+Content-Type: application/json
+
+GET    /health
+GET    /kv
+GET    /kv/{key}
+PUT    /kv/{key}       {"value":"hello"}
+DELETE /kv/{key}
+GET    /tables
+GET    /tables/{table}
+POST   /tables/{table}       {"columns":[...]}
+POST   /tables/{table}/rows  {"...":"..."}
+PUT    /tables/{table}/rows/{id}  {"...":"..."}
+DELETE /tables/{table}/rows/{id}</pre>
+  <p>Key/value values must be strings. Table creation accepts 1–100 column definitions. All database data is isolated to the database owner and database key.</p>
+  <p><a href="/platform.html#database">Open Database workspace and documentation →</a></p>
+ </article>
+ <article class="card section">
+  <h2 class="section-title">4. Storage API</h2>
+  <p>Create a bucket and generate a bucket-scoped API key + secret under Storage → Sandeep Storage. Both credentials are required. A key can access only its assigned bucket.</p>
+  <pre>Base: https://sendvanta.s-d.us.ci/api/platform/storage
+X-Storage-API-Key: sst_live_YOUR_STORAGE_KEY
+X-Storage-Secret: sssec_live_YOUR_STORAGE_SECRET
+
+GET    /{bucket}                 List objects
+PUT    /{bucket}/{object-key}    Upload file (raw request body)
+GET    /{bucket}/{object-key}    Download file
+DELETE /{bucket}/{object-key}    Delete object metadata</pre>
+  <p>Uploads are limited to 20 MB by the Telegram Bot API. Object keys are derived from the path; send the file bytes as the request body and set <code>Content-Type</code>. Deleting an object through this API removes its Sendvanta metadata; it does not promise deletion of the original Telegram channel message.</p>
+  <p><a href="/platform.html#storage">Open Storage workspace and documentation →</a></p>
+ </article>
+ <article class="card section">
+  <h2 class="section-title">Security and response handling</h2>
+  <ul><li>Use HTTPS for every request.</li><li>Never commit Email, Database or Storage secret credentials to a public repository or expose them in browser code.</li><li>Authentication project keys are publishable identifiers, not substitutes for server secrets.</li><li>Do not mix credential types between services; each service validates its own key and scope.</li><li>Handle non-2xx responses and JSON <code>error</code> messages in your application.</li></ul>
+  <p class="hint">This documentation describes the current Sendvanta routes and credential model. It does not create a new universal key or combine service permissions.</p>
+ </article>
 </section>
 </main>
 <footer class="footer-links"><span>© <span id="footerYear"></span> Sendvanta by Sandeep Developments</span><a href="/terms">Terms of Service</a><a href="/privacy">Privacy Policy</a><a href="mailto:sandeepf659@gmail.com">Support</a></footer>
