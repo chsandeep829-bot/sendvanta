@@ -168,26 +168,37 @@ The 500-send cap is an application safety limit, not a promise of Google's quota
 
 ## Sandeep Database and Sandeep Storage
 
-The dashboard links to **Database & Storage** at `/platform.html`. The Rust Sandeep Database API runs in a Cloudflare Container managed by a Durable Object in this same Sendvanta Worker. The Worker connects through the internal `SANDEEP_DB` binding; there is no separate database URL or manually supplied database API token.
+Users create independently named databases from the Sendvanta **Database & Storage** dashboard. Each database runs as its own Sandeep Database instance and receives a public API URL:
 
-The authenticated dashboard endpoints include:
+`https://sendvanta.s-d.us.ci/v1/database/{database-name}`
 
-- `GET /api/platform/database/health`
-- `GET /api/platform/database/kv`
-- `PUT /api/platform/database/kv` with `{"key":"name","value":"text"}`
-- `GET /api/platform/database/tables`
-- `POST /api/platform/database/tables/:name` with `{"columns":["name","email"]}`
-- `GET /api/platform/database/tables/:name`
-- `POST /api/platform/database/tables/:name/rows`
-- `PUT/DELETE /api/platform/database/tables/:name/rows/:id`
+Use **Generate API Key** on the database card to create a database-scoped `sdb_live_...` bearer key. The raw key is shown once and is not stored in plaintext. A key is accepted only for the database to which it was issued. Existing Sendvanta workspace API keys are not database keys.
 
-The public REST API is available at `https://sendvanta.s-d.us.ci/v1/database` and uses an existing Sendvanta API key in the `Authorization: Bearer sv_live_...` header. It supports health, user-scoped key/value records, tables, and row operations. See [database/README.md](database/README.md) for the complete API reference and examples.
+Database REST endpoints (replace `{database-name}` with the created name):
 
-Configure these GitHub Actions secrets for Telegram-backed object storage:
+- `GET /health`
+- `GET /kv`
+- `GET /kv/:key`
+- `PUT /kv/:key` with `{"value":"..." }`
+- `DELETE /kv/:key`
+- `GET /tables`
+- `POST /tables/:name` with `{"columns":["name","email"]}`
+- `GET /tables/:name`
+- `POST /tables/:name/rows` with `{"row":{"name":"...","email":"..."}}`
+- `PUT /tables/:name/rows/:id`
+- `DELETE /tables/:name/rows/:id`
 
-- `TELEGRAM_BOT_TOKEN` — bot token for the storage bot.
-- `TELEGRAM_STORAGE_CHAT_ID` — private channel ID; add the bot to that channel with permission to post.
+Example:
 
-**Database durability status:** the Rust engine currently writes to the container's local filesystem. Cloudflare Container local disks are ephemeral. Telegram-backed database checkpoint/WAL recovery is not implemented yet, so the new database API is connected but should not be used for production-critical persistent data until that adapter is completed and tested. Sandeep Storage currently stores file payloads in Telegram and metadata in Sandeep Database; object size is limited to 20 MB by the Telegram Bot API download limit.
+```bash
+curl -X PUT "https://sendvanta.s-d.us.ci/v1/database/my_app_db/kv/theme" \
+  -H "Authorization: Bearer sdb_live_YOUR_DATABASE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"value":"dark"}'
+```
+
+Sandeep Storage stores file payloads in the configured private Telegram channel and metadata in Sandeep Database. Telegram Bot API downloads are limited to 20 MB per object. Configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_STORAGE_CHAT_ID` as GitHub Actions secrets; the bot must be an administrator of the private channel with permission to post.
+
+**Database durability status:** the Rust engine currently writes to each container's local filesystem. Cloudflare Container local disks are ephemeral. Telegram-backed database checkpoint/WAL recovery is not implemented yet, so independent database APIs are connected but should not be used for production-critical persistent data until that adapter is completed and tested.
 
 Auth and Email continue to use the existing Turso adapter. Do not remove Turso until their data-preserving migration to Sandeep Database is implemented and verified.
