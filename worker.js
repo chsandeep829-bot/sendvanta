@@ -464,7 +464,8 @@ async function handle(request, env) {
   const platformUrl = new URL(request.url);
   if (platformUrl.pathname.startsWith("/api/platform/")) return platformServices(request, env, await sessionUser(request, env), platformUrl);
   const url = new URL(request.url);
-  if (url.pathname.startsWith("/v1/database/")) return publicDatabaseApi(request, env, url);  if (url.pathname === "/v1/emails/") url.pathname = "/v1/emails";
+  if (url.pathname.startsWith("/v1/database/")) return publicDatabaseApi(request, env, url);
+  if (url.pathname === "/v1/emails/") url.pathname = "/v1/emails";
   const redirectUri = url.origin + "/auth/google/callback";
   const now = Math.floor(Date.now() / 1000);
 
