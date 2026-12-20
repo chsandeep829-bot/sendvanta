@@ -629,7 +629,23 @@ Authorization: Bearer sv_live_YOUR_UNIVERSAL_API_KEY
 
 Response:
 {"user":{"id":"USER_ID","email":"you@example.com","name":"Your name","picture":null}}</pre>
-  <p>Project-based end-user authentication is also available through the existing <code>/v1/auth/</code> endpoints. OAuth start routes are <code>GET /v1/auth/oauth/google?project_id=…&amp;redirect_uri=…</code> and <code>GET /v1/auth/oauth/github?project_id=…&amp;redirect_uri=…</code>; those use the project's configured OAuth settings and allowlisted HTTPS redirect domain.</p>
+  <p>End-user sign-up, login, session validation and logout also accept this same universal key. Include the <code>project_id</code> from your Authentication workspace in each JSON request. The gateway checks that the project belongs to the universal key's owner and still enforces the project's HTTPS domain allowlist.</p>
+  <pre>POST /v1/auth/signup
+Authorization: Bearer sv_live_YOUR_UNIVERSAL_API_KEY
+Origin: https://app.example.com
+Content-Type: application/json
+
+{"project_id":"YOUR_PROJECT_ID","email":"person@example.com","password":"strong-password","name":"Person"}
+
+POST /v1/auth/login
+{"project_id":"YOUR_PROJECT_ID","email":"person@example.com","password":"strong-password"}
+
+POST /v1/auth/session
+{"project_id":"YOUR_PROJECT_ID","token":"USER_SESSION_TOKEN"}
+
+POST /v1/auth/logout
+{"project_id":"YOUR_PROJECT_ID","token":"USER_SESSION_TOKEN"}</pre>
+  <p>OAuth start routes are <code>GET /v1/auth/oauth/google?project_id=…&amp;redirect_uri=…</code> and <code>GET /v1/auth/oauth/github?project_id=…&amp;redirect_uri=…</code>. Exchange the returned one-time code using <code>POST /v1/auth/oauth/exchange</code> with <code>project_id</code> and <code>code</code> in the JSON body and the same universal Bearer key. The redirect hostname must be HTTPS and allowlisted in that project. Legacy <code>sv_auth_…</code> project keys remain supported.</p>
   <p class="hint">Project SDK and end-user sign-up/login details: <a href="https://github.com/chsandeep829-bot/sendvanta/blob/main/AUTHENTICATION.md" target="_blank" rel="noopener">Authentication documentation</a>.</p>
  </article>
  <article class="card section">
