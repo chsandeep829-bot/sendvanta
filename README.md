@@ -199,6 +199,6 @@ curl -X PUT "https://sendvanta.s-d.us.ci/v1/database/my_app_db/kv/theme" \
 
 Sandeep Storage stores file payloads in the configured private Telegram channel and metadata in Sandeep Database. Telegram Bot API downloads are limited to 20 MB per object. Configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_STORAGE_CHAT_ID` as GitHub Actions secrets; the bot must be an administrator of the private channel with permission to post.
 
-**Database durability status:** the Rust engine currently writes to each container's local filesystem. Cloudflare Container local disks are ephemeral. Telegram-backed database checkpoint/WAL recovery is not implemented yet, so independent database APIs are connected but should not be used for production-critical persistent data until that adapter is completed and tested.
+**Database runtime:** Sendvanta now runs Sandeep Database directly in SQLite-backed Cloudflare Durable Objects. The production Worker no longer builds or starts Docker images or Cloudflare Containers. Each named database is routed to its own Durable Object instance and its SQLite storage is persisted by Cloudflare. Cloudflare Durable Objects are a metered service; removing Docker does not mean all hosting or storage usage is free.
 
 Auth and Email continue to use the existing Turso adapter. Do not remove Turso until their data-preserving migration to Sandeep Database is implemented and verified.
