@@ -20,6 +20,8 @@ cargo run --release -- --db ./data/sendvanta.sdb serve --bind 0.0.0.0:8787
 
 The API health endpoint is `GET /health`. All data endpoints require `Authorization: Bearer $SDB_API_TOKEN`.
 
+In Sendvanta production, the API runs inside a Cloudflare Container managed by the `SandeepDatabaseContainer` Durable Object. The Worker calls it through the internal `SANDEEP_DB` binding; there is no public database URL and no `SDB_API_URL` or manually supplied API token. The Durable Object creates and persists a private internal API token and injects it into the container.
+
 ### Key/value API
 
 - `GET /v1/kv`
@@ -53,6 +55,6 @@ docker run -d --name sendvanta-sandeep-db -p 8787:8787 \
   -e SDB_API_TOKEN="$SDB_API_TOKEN" sendvanta-sandeep-db
 ```
 
-**Persistence warning for Cloudflare:** Cloudflare Container local disks are ephemeral. Do not deploy this database with its current file path on an ordinary container disk; a restart could lose data. A Cloudflare deployment must first mount durable storage (for example, an R2-backed FUSE mount) and verify write/flush/restart recovery. The Rust engine remains the database; R2 would only hold its durable log file.
+**Persistence warning:** The Rust engine currently writes its append-only log to the container's local filesystem. Cloudflare Container local disks are ephemeral, so data is not safe across container replacement until Telegram-backed checkpoint/WAL recovery is implemented and tested. The API is now internally connected, but do not use this database as production durable storage yet.
 
 Sendvanta Auth and Email still use the existing Turso adapter. They must not be switched off until a complete table/query adapter and data-preserving migration have been implemented and verified.
