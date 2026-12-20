@@ -285,7 +285,14 @@ iZ1/8dq/gKETrVg60Su18zjIhG4jKHUrxpAXnkZfB5CR9MVbql39o2sqpHgc
   </div>
   <nav class="menu-panel" id="menuPanel" aria-label="Main menu">
     <div class="menu-title">MAIN MENU</div>
-    <a href="/platform.html" style="display:block;margin:4px 7px 10px;padding:12px;border:1px solid #1688bd;border-radius:8px;color:#9deaff;text-decoration:none;font-weight:800">Database &amp; Storage ↗</a>
+    <button type="button" class="menu-group-toggle" data-menu-group="database" aria-expanded="false" aria-controls="databaseMenu">Database <span aria-hidden="true">＋</span></button>
+    <div class="menu-submenu" id="databaseMenu" hidden>
+      <a href="/platform.html#database">Sandeep Database · Manage databases</a>
+    </div>
+    <button type="button" class="menu-group-toggle" data-menu-group="storage" aria-expanded="false" aria-controls="storageMenu">Storage <span aria-hidden="true">＋</span></button>
+    <div class="menu-submenu" id="storageMenu" hidden>
+      <a href="/platform.html#storage">Sandeep Storage · Manage files</a>
+    </div>
     <button type="button" class="menu-group-toggle" data-menu-group="authentication" aria-expanded="false" aria-controls="authenticationMenu">Authentication <span aria-hidden="true">＋</span></button>
     <div class="menu-submenu" id="authenticationMenu" hidden>
       <button data-page="authProjects">Projects</button>
