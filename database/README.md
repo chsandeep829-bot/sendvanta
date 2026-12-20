@@ -38,24 +38,11 @@ In Sendvanta production, the Worker runs the Sandeep Database API directly insid
 - `PUT /v1/tables/:name/rows/:id` with `{"row":{"column":"new value"}}` — patch row fields
 - `DELETE /v1/tables/:name/rows/:id` — delete row
 
-### SDBQL
 
-- `POST /v1/query` with `{"statement":"SELECT * FROM users"}`
+## Workers-native production engine
 
-The supported SDBQL subset is documented in the Rust library: SELECT *, INSERT ... JSON, UPDATE ... SET JSON ... WHERE id, and DELETE ... WHERE id.
+The production Worker uses the SQLite-backed Durable Object implementation in `sandeep-database.js`. The Rust engine in this directory remains available as a standalone development and CLI engine; it is not built into the Cloudflare deployment. The production Workers API currently exposes the KV and table/row endpoints listed below.
 
-## Container
-
-Build from the repository root:
-
-```sh
-docker build -f database/Dockerfile -t sendvanta-sandeep-db ./database
-docker run -d --name sendvanta-sandeep-db -p 8787:8787 \
-  -v sendvanta-db-data:/var/lib/sandeep-db \
-  -e SDB_API_TOKEN="$SDB_API_TOKEN" sendvanta-sandeep-db
-```
-
-**Production runtime:** Database records are stored in Durable Object SQLite storage rather than a container's local filesystem. This removes the ephemeral-container-disk issue. Confirm the Cloudflare account's current Durable Objects pricing and limits before production-scale use.
 
 Sendvanta Auth and Email still use the existing Turso adapter. They must not be switched off until a complete table/query adapter and data-preserving migration have been implemented and verified.
 
