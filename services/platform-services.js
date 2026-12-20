@@ -1,6 +1,13 @@
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 const enc = s => encodeURIComponent(s);
 const validName = s => typeof s === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$/.test(s);
+async function userTablePrefix(userId) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(userId)));
+  let binary = "";
+  for (const byte of digest) binary += String.fromCharCode(byte);
+  const encoded = btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+  return "u_" + encoded.slice(0, 12).replace(/[^A-Za-z0-9]/g, "x") + "_";
+}
 async function sdb(env, path, init = {}) {
   if (!env.SANDEEP_DB) throw new Error("Sandeep Database container binding is unavailable. Deploy the Sendvanta Worker with its database container.");
   const stub = env.SANDEEP_DB.get(env.SANDEEP_DB.idFromName("sendvanta-primary"));
@@ -100,21 +107,25 @@ async function handleDatabase(request, env, user, url) {
     }
     const base = "/api/platform/database";
     const parts = url.pathname.slice(base.length).split("/").filter(Boolean);
-    if (parts[0] === "tables" && parts.length === 1 && request.method === "GET") return json({ tables: await sdb(env, "/v1/tables") || [] });
+    const tablePrefix = await userTablePrefix(user.id);
+    if (parts[0] === "tables" && parts.length === 1 && request.method === "GET") {
+      const tables = await sdb(env, "/v1/tables") || [];
+      return json({ tables: tables.filter(t => t.name.startsWith(tablePrefix)).map(t => ({ ...t, name: t.name.slice(tablePrefix.length) })) });
+    }
     if (parts[0] === "tables" && parts.length === 2 && request.method === "POST") {
       const name = decodeURIComponent(parts[1]); const body = await request.json();
       if (!/^[a-zA-Z][a-zA-Z0-9_]{0,62}$/.test(name) || !Array.isArray(body.columns) || !body.columns.length || body.columns.length > 100 || body.columns.some(c => typeof c !== "string" || !/^[a-zA-Z][a-zA-Z0-9_]{0,62}$/.test(c))) return json({ error: "Provide a valid table name and 1–100 valid column names." }, 400);
-      await sdb(env, "/v1/tables/" + enc(name), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ columns: body.columns }) });
+      await sdb(env, "/v1/tables/" + enc(tablePrefix + name), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ columns: body.columns }) });
       return json({ ok: true }, 201);
     }
-    if (parts[0] === "tables" && parts.length === 2 && request.method === "GET") return json(await sdb(env, "/v1/tables/" + enc(decodeURIComponent(parts[1]))));
+    if (parts[0] === "tables" && parts.length === 2 && request.method === "GET") return json(await sdb(env, "/v1/tables/" + enc(tablePrefix + decodeURIComponent(parts[1]))));
     if (parts[0] === "tables" && parts.length === 3 && parts[2] === "rows" && request.method === "POST") {
       const body = await request.json(); if (!body.row || typeof body.row !== "object" || Array.isArray(body.row)) return json({ error: "row must be a JSON object." }, 400);
-      return json(await sdb(env, "/v1/tables/" + enc(decodeURIComponent(parts[1])) + "/rows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) }), 201);
+      return json(await sdb(env, "/v1/tables/" + enc(tablePrefix + decodeURIComponent(parts[1])) + "/rows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) }), 201);
     }
     if (parts[0] === "tables" && parts.length === 4 && parts[2] === "rows" && /^\d+$/.test(parts[3]) && request.method === "PUT") {
       const body = await request.json(); if (!body.row || typeof body.row !== "object" || Array.isArray(body.row)) return json({ error: "row must be a JSON object." }, 400);
-      await sdb(env, "/v1/tables/" + enc(decodeURIComponent(parts[1])) + "/rows/" + parts[3], { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) });
+      await sdb(env, "/v1/tables/" + enc(tablePrefix + decodeURIComponent(parts[1])) + "/rows/" + parts[3], { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) });
       return json({ ok: true });
     }
     if (parts[0] === "tables" && parts.length === 4 && parts[2] === "rows" && /^\d+$/.test(parts[3]) && request.method === "DELETE") {
