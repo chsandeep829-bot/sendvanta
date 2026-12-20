@@ -168,20 +168,25 @@ The 500-send cap is an application safety limit, not a promise of Google's quota
 
 ## Sandeep Database and Sandeep Storage
 
-The existing dashboard now links to **Database & Storage** at `/platform.html`. The new authenticated APIs are served by the existing Worker:
+The dashboard links to **Database & Storage** at `/platform.html`. The Rust Sandeep Database API runs in a Cloudflare Container managed by a Durable Object in this same Sendvanta Worker. The Worker connects through the internal `SANDEEP_DB` binding; there is no separate database URL or manually supplied database API token.
+
+The authenticated dashboard endpoints include:
 
 - `GET /api/platform/database/health`
 - `GET /api/platform/database/kv`
 - `PUT /api/platform/database/kv` with `{"key":"name","value":"text"}`
-- `GET/POST /api/platform/storage` — list/create buckets
-- `GET/DELETE /api/platform/storage/:bucket` — list objects/delete an empty bucket
-- `PUT/GET/DELETE /api/platform/storage/:bucket/:key` — upload/download/delete objects
+- `GET/POST /api/platform/database/tables`
+- `GET/POST /api/platform/database/tables/:name`
+- `POST /api/platform/database/tables/:name/rows`
+- `PUT/DELETE /api/platform/database/tables/:name/rows/:id`
 
-Database values are namespaced per Sendvanta user. Storage metadata is stored in Sandeep Database; file payloads are sent to the configured private Telegram channel. The Telegram Bot API file download limit means this adapter is limited to 20 MB per object. Configure these optional GitHub Actions secrets to enable the new modules:
+The public REST API is available at `https://sendvanta.s-d.us.ci/v1/database` and uses an existing Sendvanta API key in the `Authorization: Bearer sv_live_...` header. It supports health, user-scoped key/value records, tables, and row operations. See [database/README.md](database/README.md) for the complete API reference and examples.
 
-- `SDB_API_URL` — public HTTPS base URL for the persistent Sandeep Database API.
-- `SDB_API_TOKEN` — the matching Sandeep Database bearer token.
+Configure these GitHub Actions secrets for Telegram-backed object storage:
+
 - `TELEGRAM_BOT_TOKEN` — bot token for the storage bot.
 - `TELEGRAM_STORAGE_CHAT_ID` — private channel ID; add the bot to that channel with permission to post.
 
-The complete Rust Sandeep Database engine is now included in this repository under `database/` (engine library, CLI, authenticated HTTP server, Dockerfile and Rust CI). See [database/README.md](database/README.md). Build it with `docker build -f database/Dockerfile -t sendvanta-sandeep-db ./database`. The engine still needs a persistent container/host and durable disk: including its source in this repository does not make it execute inside the Cloudflare Worker. The Worker integration currently connects to the running engine through `SDB_API_URL` and `SDB_API_TOKEN`. Auth and Email still use the existing Turso adapter; do not remove Turso until their data-preserving migration to Sandeep Database is implemented and verified.
+**Database durability status:** the Rust engine currently writes to the container's local filesystem. Cloudflare Container local disks are ephemeral. Telegram-backed database checkpoint/WAL recovery is not implemented yet, so the new database API is connected but should not be used for production-critical persistent data until that adapter is completed and tested. Sandeep Storage currently stores file payloads in Telegram and metadata in Sandeep Database; object size is limited to 20 MB by the Telegram Bot API download limit.
+
+Auth and Email continue to use the existing Turso adapter. Do not remove Turso until their data-preserving migration to Sandeep Database is implemented and verified.
