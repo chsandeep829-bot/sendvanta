@@ -1,0 +1,107 @@
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+const enc = s => encodeURIComponent(s);
+const validName = s => typeof s === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$/.test(s);
+async function sdb(env, path, init = {}) {
+  if (!env.SDB_API_URL || !env.SDB_API_TOKEN) throw new Error("Sandeep Database is not configured. Set SDB_API_URL and SDB_API_TOKEN.");
+  const base = env.SDB_API_URL.replace(/\/+$/, "");
+  const response = await fetch(base + path, { ...init, headers: { Authorization: "Bearer " + env.SDB_API_TOKEN, ...(init.headers || {}) } });
+  if (!response.ok) {
+    const body = await response.text();
+    if (response.status === 404) return null;
+    throw new Error("Sandeep Database returned " + response.status + ": " + body.slice(0, 180));
+  }
+  if (response.status === 204) return true;
+  return response.json();
+}
+const metaKey = (user, suffix) => "sendvanta:storage:" + user + ":" + suffix;
+async function readMeta(env, key) { const row = await sdb(env, "/v1/kv/" + enc(key)); if (!row) return null; try { return JSON.parse(row.value); } catch { return null; } }
+async function writeMeta(env, key, value) { await sdb(env, "/v1/kv/" + enc(key), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value: JSON.stringify(value) }) }); }
+async function telegram(env, method, body) {
+  if (!env.TELEGRAM_BOT_TOKEN) throw new Error("Telegram storage is not configured. Set TELEGRAM_BOT_TOKEN.");
+  const r = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/" + method, body);
+  const d = await r.json();
+  if (!r.ok || !d.ok) throw new Error(d.description || "Telegram request failed");
+  return d.result;
+}
+async function handleStorage(request, env, user, url) {
+  if (!user) return json({ error: "Sign in to use Sandeep Storage." }, 401);
+  const prefix = "/api/platform/storage";
+  const parts = url.pathname.slice(prefix.length).split("/").filter(Boolean).map(decodeURIComponent);
+  try {
+    if (parts.length === 0 && request.method === "GET") {
+      const all = await sdb(env, "/v1/kv");
+      const start = "sendvanta:storage:" + user.id + ":bucket:";
+      const buckets = (all || []).filter(x => x.key.startsWith(start) && x.key.endsWith(":info")).map(x => { try { return JSON.parse(x.value); } catch { return null; } }).filter(Boolean);
+      return json({ buckets });
+    }
+    if (parts.length === 0 && request.method === "POST") {
+      const body = await request.json(); const name = String(body.name || "").trim();
+      if (!validName(name)) return json({ error: "Bucket name must be 1–63 letters, numbers, dots, underscores or hyphens." }, 400);
+      const key = metaKey(user.id, "bucket:" + name + ":info");
+      if (await readMeta(env, key)) return json({ error: "Bucket already exists." }, 409);
+      const bucket = { name, created_at: new Date().toISOString() }; await writeMeta(env, key, bucket); return json({ bucket }, 201);
+    }
+    if (parts.length === 1 && request.method === "DELETE") {
+      const name = parts[0]; const key = metaKey(user.id, "bucket:" + name + ":info");
+      if (!await readMeta(env, key)) return json({ error: "Bucket not found." }, 404);
+      const all = await sdb(env, "/v1/kv"); const objectPrefix = metaKey(user.id, "object:" + name + ":");
+      if ((all || []).some(x => x.key.startsWith(objectPrefix))) return json({ error: "Bucket must be empty before deletion." }, 409);
+      await sdb(env, "/v1/kv/" + enc(key), { method: "DELETE" }); return json({ ok: true });
+    }
+    if (parts.length >= 2) {
+      const bucket = parts[0], objectKey = parts.slice(1).join("/");
+      if (!await readMeta(env, metaKey(user.id, "bucket:" + bucket + ":info"))) return json({ error: "Bucket not found." }, 404);
+      const key = metaKey(user.id, "object:" + bucket + ":" + objectKey);
+      if (request.method === "GET") {
+        const meta = await readMeta(env, key); if (!meta) return json({ error: "Object not found." }, 404);
+        const file = await telegram(env, "getFile", new URLSearchParams({ file_id: meta.file_id }));
+        const payload = await fetch("https://api.telegram.org/file/bot" + env.TELEGRAM_BOT_TOKEN + "/" + file.file_path);
+        if (!payload.ok) return json({ error: "Telegram could not retrieve the object." }, 502);
+        return new Response(payload.body, { headers: { "Content-Type": meta.content_type || "application/octet-stream", "Content-Length": String(meta.size), "Content-Disposition": "attachment; filename*=UTF-8''" + enc(objectKey.split("/").pop()), "Cache-Control": "private, no-store" } });
+      }
+      if (request.method === "DELETE") {
+        const meta = await readMeta(env, key); if (!meta) return json({ error: "Object not found." }, 404);
+        await sdb(env, "/v1/kv/" + enc(key), { method: "DELETE" }); return json({ ok: true });
+      }
+      if (request.method === "PUT") {
+        const size = Number(request.headers.get("Content-Length") || 0);
+        if (size > 20 * 1024 * 1024) return json({ error: "Telegram Bot API download limit is 20 MB. This object is too large." }, 413);
+        if (!env.TELEGRAM_STORAGE_CHAT_ID) return json({ error: "Set TELEGRAM_STORAGE_CHAT_ID to your private storage channel ID." }, 503);
+        const bytes = await request.arrayBuffer();
+        if (bytes.byteLength > 20 * 1024 * 1024) return json({ error: "Maximum object size is 20 MB." }, 413);
+        const form = new FormData(); form.set("chat_id", env.TELEGRAM_STORAGE_CHAT_ID);
+        form.set("document", new Blob([bytes], { type: request.headers.get("Content-Type") || "application/octet-stream" }), objectKey.split("/").pop() || "object");
+        const sent = await telegram(env, "sendDocument", form);
+        const doc = sent.document; const meta = { bucket, key: objectKey, size: doc.file_size || bytes.byteLength, content_type: request.headers.get("Content-Type") || "application/octet-stream", file_id: doc.file_id, message_id: sent.message_id, created_at: new Date().toISOString() };
+        await writeMeta(env, key, meta); return json({ object: meta }, 201);
+      }
+    }
+    if (parts.length === 1 && request.method === "GET") {
+      const bucket = parts[0]; const all = await sdb(env, "/v1/kv"); const objectPrefix = metaKey(user.id, "object:" + bucket + ":");
+      const objects = (all || []).filter(x => x.key.startsWith(objectPrefix)).map(x => { try { return JSON.parse(x.value); } catch { return null; } }).filter(Boolean);
+      return json({ objects });
+    }
+    return json({ error: "Storage endpoint not found." }, 404);
+  } catch (error) { return json({ error: error.message || "Storage operation failed." }, 502); }
+}
+async function handleDatabase(request, env, user, url) {
+  if (!user) return json({ error: "Sign in to use Sandeep Database." }, 401);
+  try {
+    if (url.pathname === "/api/platform/database/health" && request.method === "GET") {
+      const r = await fetch(env.SDB_API_URL.replace(/\/+$/, "") + "/health");
+      return json({ online: r.ok, message: (await r.text()).slice(0, 160) }, r.ok ? 200 : 502);
+    }
+    if (url.pathname === "/api/platform/database/kv" && request.method === "GET") return json({ items: await sdb(env, "/v1/kv") });
+    if (url.pathname === "/api/platform/database/kv" && request.method === "PUT") {
+      const body = await request.json(); if (typeof body.key !== "string" || !body.key || body.key.length > 240 || typeof body.value !== "string") return json({ error: "Provide a key (max 240 characters) and string value." }, 400);
+      await sdb(env, "/v1/kv/" + enc("user:" + user.id + ":" + body.key), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value: body.value }) });
+      return json({ ok: true });
+    }
+    return json({ error: "Database endpoint not found." }, 404);
+  } catch (error) { return json({ error: error.message || "Database operation failed." }, 502); }
+}
+export async function platformServices(request, env, user, url) {
+  if (url.pathname.startsWith("/api/platform/storage")) return handleStorage(request, env, user, url);
+  if (url.pathname.startsWith("/api/platform/database")) return handleDatabase(request, env, user, url);
+  return null;
+}
