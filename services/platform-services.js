@@ -2,12 +2,9 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), { status
 const enc = s => encodeURIComponent(s);
 const validName = s => typeof s === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$/.test(s);
 async function sdb(env, path, init = {}) {
-  if (!env.SANDEEP_DB || !env.SDB_API_TOKEN) throw new Error("Sandeep Database container is not configured. Deploy the container and set SDB_API_TOKEN.");
+  if (!env.SANDEEP_DB) throw new Error("Sandeep Database container binding is unavailable. Deploy the Sendvanta Worker with its database container.");
   const stub = env.SANDEEP_DB.get(env.SANDEEP_DB.idFromName("sendvanta-primary"));
-  const response = await stub.fetch(new Request("http://sandeep-database" + path, {
-    ...init,
-    headers: { Authorization: "Bearer " + env.SDB_API_TOKEN, ...(init.headers || {}) }
-  }));
+  const response = await stub.fetch(new Request("http://sandeep-database" + path, init));
   if (!response.ok) {
     const body = await response.text();
     if (response.status === 404) return null;
@@ -16,6 +13,7 @@ async function sdb(env, path, init = {}) {
   if (response.status === 204) return true;
   return response.json();
 }
+
 const metaKey = (user, suffix) => "sendvanta:storage:" + user + ":" + suffix;
 async function readMeta(env, key) { const row = await sdb(env, "/v1/kv/" + enc(key)); if (!row) return null; try { return JSON.parse(row.value); } catch { return null; } }
 async function writeMeta(env, key, value) { await sdb(env, "/v1/kv/" + enc(key), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value: JSON.stringify(value) }) }); }
