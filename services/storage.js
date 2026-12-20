@@ -40,7 +40,16 @@ async function telegram(env, method, body) {
   const r = await fetch(url, options);
   let d;
   try { d = await r.json(); } catch { throw new Error("Telegram returned an invalid response."); }
-  if (!r.ok || !d.ok) throw new Error(d.description || "Telegram request failed");
+  if (!r.ok || !d.ok) {
+    const description = d.description || "Telegram request failed";
+    if (/chat not found/i.test(description)) {
+      throw new Error("Telegram cannot find TELEGRAM_STORAGE_CHAT_ID. Set it to the private channel ID (usually starts with -100), add this bot to that exact channel as an administrator, and verify the bot token belongs to that bot. Then rerun the deployment/secrets sync and try again.");
+    }
+    if (/not enough rights|forbidden/i.test(description)) {
+      throw new Error("Telegram denied the upload. Make the bot an administrator of the storage channel with permission to post messages.");
+    }
+    throw new Error(description);
+  }
   return d.result;
 }
 async function storageCredentialUser(request, env) {
