@@ -40,7 +40,7 @@ async function storageCredentialUser(request, env) {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)));
   const hash = btoa(String.fromCharCode(...digest)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
   if (hash !== row.secret_hash) return null;
-  return { id: row.user_id };
+  return { id: row.user_id, bucket_name: row.bucket_name || null };
 }
 async function handleStorage(request, env, user, url) {
   if (!user) user = await storageCredentialUser(request, env);
@@ -49,21 +49,26 @@ async function handleStorage(request, env, user, url) {
   let parts;
   try {
     parts = url.pathname.slice(prefix.length).split("/").filter(Boolean).map(decodeURIComponent);
+    if (user.bucket_name && parts.length && parts[0] !== user.bucket_name && parts[0] !== 'keys') return json({ error: 'This API key is restricted to bucket: ' + user.bucket_name }, 403);
+    if (user.bucket_name && parts.length === 0 && request.method !== 'GET') return json({ error: 'This API key can access only its assigned bucket.' }, 403);
     if (parts.length === 1 && parts[0] === 'keys' && request.method === 'GET') {
       const all = await sdb(env, '/v1/kv?prefix=' + enc('sendvanta:storage:' + user.id + ':credential:'));
       const start = 'sendvanta:storage:' + user.id + ':credential:';
-      const keys = (all || []).filter(x => x.key.startsWith(start)).map(x => { try { const k = JSON.parse(x.value); return { id: k.id, name: k.name, api_key: k.api_key, created_at: k.created_at, revoked: !!k.revoked }; } catch { return null; } }).filter(Boolean);
+      const keys = (all || []).filter(x => x.key.startsWith(start)).map(x => { try { const k = JSON.parse(x.value); return { id: k.id, name: k.name, api_key: k.api_key, bucket_name: k.bucket_name || null, created_at: k.created_at, revoked: !!k.revoked }; } catch { return null; } }).filter(Boolean);
       return json({ keys });
     }
     if (parts.length === 1 && parts[0] === 'keys' && request.method === 'POST') {
       let body = {}; try { body = await request.json(); } catch { return json({ error: 'Invalid JSON body.' }, 400); }
-      const name = String(body.name || 'Storage API key').trim().slice(0, 80) || 'Storage API key';
+      const name = String(body.name || '').trim().slice(0, 80); const bucketName = String(body.bucket_name || '').trim();
+      if (!name) return json({ error: 'Enter a name for this API key.' }, 400);
+      if (!validName(bucketName)) return json({ error: 'Choose a valid bucket before generating a key.' }, 400);
+      if (!await readMeta(env, metaKey(user.id, 'bucket:' + bucketName + ':info'))) return json({ error: 'The selected bucket does not exist. Create it first.' }, 404);
       const apiKey = 'sst_live_' + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
       const secret = 'sssec_live_' + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(48)))).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
       const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)));
       const secretHash = btoa(String.fromCharCode(...digest)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
       const id = crypto.randomUUID();
-      const record = { id, name, user_id: user.id, api_key: apiKey, secret_hash: secretHash, created_at: new Date().toISOString(), revoked: false };
+      const record = { id, name, user_id: user.id, bucket_name: bucketName, api_key: apiKey, secret_hash: secretHash, created_at: new Date().toISOString(), revoked: false };
       await writeMeta(env, metaKey(user.id, 'credential:' + id), record);
       await writeMeta(env, 'sendvanta:storage:credential:' + apiKey, record);
       return json({ key: { id, name, api_key: apiKey, storage_secret: secret, created_at: record.created_at }, warning: 'Save the Storage Secret now. It cannot be displayed again.' }, 201);
@@ -80,10 +85,11 @@ async function handleStorage(request, env, user, url) {
     if (parts.length === 0 && request.method === "GET") {
       const all = await sdb(env, "/v1/kv?prefix=" + enc("sendvanta:storage:" + user.id + ":bucket:"));
       const start = "sendvanta:storage:" + user.id + ":bucket:";
-      const buckets = (all || []).filter(x => x.key.startsWith(start) && x.key.endsWith(":info")).map(x => { try { return JSON.parse(x.value); } catch { return null; } }).filter(Boolean);
+      const buckets = (all || []).filter(x => x.key.startsWith(start) && x.key.endsWith(":info")).map(x => { try { return JSON.parse(x.value); } catch { return null; } }).filter(Boolean).filter(b => !user.bucket_name || b.name === user.bucket_name);
       return json({ buckets });
     }
     if (parts.length === 0 && request.method === "POST") {
+      if (user.bucket_name) return json({ error: 'This API key cannot create buckets. Use the dashboard.' }, 403);
       const body = await request.json(); const name = String(body.name || "").trim();
       if (!validName(name)) return json({ error: "Bucket name must be 1–63 letters, numbers, dots, underscores or hyphens." }, 400);
       const key = metaKey(user.id, "bucket:" + name + ":info");
