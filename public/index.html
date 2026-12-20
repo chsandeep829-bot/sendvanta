@@ -170,7 +170,18 @@ body:after{content:"";position:fixed;width:520px;height:520px;right:-210px;top:1
   #apiDocumentation pre{font-size:11px;padding:12px}
 }
 
-\n.tap-bubble{position:fixed;z-index:99999;width:12px;height:12px;border:2px solid rgba(126,224,255,.9);border-radius:50%;pointer-events:none;transform:translate(-50%,-50%);animation:tapBubble .55s ease-out forwards;box-shadow:0 0 14px rgba(72,199,255,.55)}@keyframes tapBubble{0%{opacity:.95;transform:translate(-50%,-50%) scale(.35)}100%{opacity:0;transform:translate(-50%,-50%) scale(5.5)}}@media(prefers-reduced-motion:reduce){.tap-bubble{display:none}}\n.menu-group-toggle{display:flex!important;align-items:center;justify-content:space-between;font-weight:800;font-size:14px;border:1px solid rgba(87,207,255,.22)!important;margin:5px 0;padding:14px!important;background:rgba(16,91,133,.22)!important}.menu-group-toggle[aria-expanded="true"]{background:rgba(23,166,221,.24)!important;color:#a9eaff!important}.menu-submenu{padding:3px 0 8px 13px;border-left:1px solid rgba(87,207,255,.35);margin:0 0 7px 10px}.menu-submenu[hidden]{display:none!important}.menu-submenu button,.menu-submenu a{display:block;width:100%;border:0;background:transparent;color:#eaf8ff;text-align:left;text-decoration:none;padding:11px 12px;border-radius:8px;font:inherit;font-size:12px;cursor:pointer}.menu-submenu button:hover,.menu-submenu button.active,.menu-submenu a:hover{background:rgba(23,166,221,.2);color:#a9eaff}@media(max-width:560px){.menu-group-toggle{padding:13px!important}.menu-submenu button,.menu-submenu a{padding:12px}}\n</style>
+\n.tap-bubble{position:fixed;z-index:99999;width:12px;height:12px;border:2px solid rgba(126,224,255,.9);border-radius:50%;pointer-events:none;transform:translate(-50%,-50%);animation:tapBubble .55s ease-out forwards;box-shadow:0 0 14px rgba(72,199,255,.55)}@keyframes tapBubble{0%{opacity:.95;transform:translate(-50%,-50%) scale(.35)}100%{opacity:0;transform:translate(-50%,-50%) scale(5.5)}}@media(prefers-reduced-motion:reduce){.tap-bubble{display:none}}\n.menu-group-toggle{display:flex!important;align-items:center;justify-content:space-between;font-weight:800;font-size:14px;border:1px solid rgba(87,207,255,.22)!important;margin:5px 0;padding:14px!important;background:rgba(16,91,133,.22)!important}.menu-group-toggle[aria-expanded="true"]{background:rgba(23,166,221,.24)!important;color:#a9eaff!important}.menu-submenu{padding:3px 0 8px 13px;border-left:1px solid rgba(87,207,255,.35);margin:0 0 7px 10px}.menu-submenu[hidden]{display:none!important}.menu-submenu button,.menu-submenu a{display:block;width:100%;border:0;background:transparent;color:#eaf8ff;text-align:left;text-decoration:none;padding:11px 12px;border-radius:8px;font:inherit;font-size:12px;cursor:pointer}.menu-submenu button:hover,.menu-submenu button.active,.menu-submenu a:hover{background:rgba(23,166,221,.2);color:#a9eaff}@media(max-width:560px){.menu-group-toggle{padding:13px!important}.menu-submenu button,.menu-submenu a{padding:12px}}\n
+/* Unified API documentation: enforce readable contrast for code samples and inline tokens */
+#unifiedApi .card{color:#191813}
+#unifiedApi .card p,#unifiedApi .card li{color:#403a2c}
+#unifiedApi .card .hint{color:#625a45}
+#unifiedApi pre{display:block;max-width:100%;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#092238!important;color:#effaff!important;border:1px solid #28516b;border-radius:9px;padding:14px;line-height:1.6}
+#unifiedApi pre code{color:inherit!important;background:transparent!important;border:0!important;padding:0!important}
+#unifiedApi :not(pre)>code{display:inline-block;color:#633f00;background:#f0e5c5;border:1px solid #d8c58e;border-radius:4px;padding:1px 5px;font-weight:650}
+#unifiedApi a{color:#654600;text-decoration:underline;text-underline-offset:2px}
+#unifiedApi .table{color:#191813}
+#unifiedApi .table td code{overflow-wrap:anywhere}
+</style>
 </head>
 <body>
 <div class="app">
