@@ -365,7 +365,7 @@ async function databaseInternalFetch(env, databaseId, path, init = {}) {
   return stub.fetch(new Request("http://sandeep-database" + path, init));
 }
 async function controlDb(env, path, init = {}) {
-  return databaseInternalFetch(env, "sendvanta-control-catalog", path, init);
+  return databaseInternalFetch(env, "sendvanta-primary", path, init);
 }
 async function catalogRead(env, key) {
   const response = await controlDb(env, "/v1/kv/" + encodeURIComponent(key));
@@ -397,7 +397,7 @@ async function publicDatabaseApi(request, env, url) {
     if (!match) return json({ error: "A database-specific Sandeep Database API key is required." }, 401);
     const keyHash = await sha256(match[1]);
     const keyRecord = await catalogRead(env, "catalog:api-key:" + keyHash);
-    if (!keyRecord || keyRecord.revoked || keyRecord.database_id !== database.id) return json({ error: "Invalid or revoked API key for this database." }, 401);
+    if (!keyRecord || keyRecord.revoked || keyRecord.owner_id !== database.owner_id || keyRecord.database_id !== database.id) return json({ error: "Invalid or revoked API key for this database." }, 401);
     const path = parts.slice(1);
     const target = (route, init = {}) => databaseInternalFetch(env, "database-" + database.id, route, init);
     if (path.length === 1 && path[0] === "health" && request.method === "GET") {
