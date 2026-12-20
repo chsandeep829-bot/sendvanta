@@ -1,4 +1,4 @@
-import { DurableObject } from "cloudflare:workers";
+import { SandeepDatabase } from "./sandeep-database.js";
 import { createTursoDb } from "./turso-db.js";
 import { platformServices } from "./services/platform-services.js";
 const COOKIE = "__Host-resend_session";
@@ -360,7 +360,7 @@ async function sendGmailMessage({user, accountId, to, subject, message, htmlMess
 
 
 async function databaseInternalFetch(env, databaseId, path, init = {}) {
-  if (!env.SANDEEP_DB) throw new Error("Sandeep Database container binding is unavailable.");
+  if (!env.SANDEEP_DB) throw new Error("Sandeep Database Durable Object binding is unavailable.");
   const stub = env.SANDEEP_DB.get(env.SANDEEP_DB.idFromName(databaseId));
   return stub.fetch(new Request("http://sandeep-database" + path, init));
 }
@@ -1254,67 +1254,5 @@ export default { async fetch(request, env) {
 } };
 
 
-// Internal container host for the Rust Sandeep Database API.
-export class SandeepDatabaseContainer extends DurableObject {
-  constructor(ctx, env) {
-    super(ctx, env);
-    this.starting = null;
-    this.tokenPromise = null;
-  }
 
-  async getInternalToken() {
-    this.tokenPromise ??= (async () => {
-      let token = await this.ctx.storage.get("internal_api_token");
-      if (!token) {
-        token = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
-        await this.ctx.storage.put("internal_api_token", token);
-      }
-      return token;
-    })().catch(error => {
-      this.tokenPromise = null;
-      throw error;
-    });
-    return this.tokenPromise;
-  }
-
-  async startAndWaitForPort() {
-    const container = this.ctx.container;
-    if (!container) throw new Error("Sandeep Database container binding is unavailable.");
-    const token = await this.getInternalToken();
-    if (!container.running) {
-      container.start({
-        image: container.images.base,
-        instance: "lite",
-        enableInternet: false,
-        env: { SDB_API_TOKEN: token }
-      });
-    }
-    const port = container.getTcpPort(8787);
-    for (let attempt = 0; attempt < 60; attempt++) {
-      try {
-        const response = await port.fetch("http://container/health", { signal: AbortSignal.timeout(1000) });
-        await response.body?.cancel();
-        if (response.ok) return;
-      } catch {
-        // Container startup is asynchronous; retry readiness checks.
-      }
-      await new Promise(resolve => setTimeout(resolve, 250));
-    }
-    throw new Error("Sandeep Database container did not become ready on port 8787.");
-  }
-
-  async fetch(request) {
-    this.starting ??= this.startAndWaitForPort().finally(() => { this.starting = null; });
-    await this.starting;
-    const url = new URL(request.url);
-    url.protocol = "http:";
-    url.hostname = "container";
-    url.port = "8787";
-    const headers = new Headers(request.headers);
-    headers.set("Authorization", "Bearer " + await this.getInternalToken());
-    const init = { method: request.method, headers, redirect: request.redirect };
-    if (request.method !== "GET" && request.method !== "HEAD") init.body = request.body;
-    const forwarded = new Request(url, init);
-    return this.ctx.container.getTcpPort(8787).fetch(forwarded);
-  }
-}
+export { SandeepDatabase };
