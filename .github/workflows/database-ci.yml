@@ -26,6 +26,3 @@ jobs:
           workspaces: database
       - run: cargo test --all-targets
       - run: cargo build --release
-
-      - name: Build database container image
-        run: docker build -f Dockerfile -t sendvanta-sandeep-db:ci .
