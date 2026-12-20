@@ -17,7 +17,19 @@
 <p><code>GET /health</code> · <code>GET /kv</code> · <code>GET /kv/:key</code> · <code>PUT /kv/:key</code> · <code>DELETE /kv/:key</code></p>
 <p><code>GET /tables</code> · <code>POST /tables/:name</code> · <code>GET /tables/:name</code> · <code>POST /tables/:name/rows</code> · <code>PUT /tables/:name/rows/:id</code> · <code>DELETE /tables/:name/rows/:id</code></p>
 <p class="small">Example request: <code>Authorization: Bearer sv_live_YOUR_API_KEY</code> and JSON body <code>{"value":"dark"}</code> for a key/value write. Each API key is isolated to its owner's data.</p>
-</div></div></section>
+</div></div><div class="status" style="margin-top:18px" id="databaseApiDocs">
+ <b style="color:var(--cyan)">Sandeep Database API documentation</b>
+ <p><b>Base URL:</b> <code>https://sendvanta.s-d.us.ci/v1/database/{database}</code>. Replace <code>{database}</code> with the database name shown in your dashboard.</p>
+ <p><b>Authentication:</b> <code>Authorization: Bearer sdb_live_YOUR_DATABASE_KEY</code>. Keys are database-specific and cannot access another database.</p>
+ <p><b>Key/value:</b> <code>GET /health</code>, <code>GET /kv</code>, <code>GET /kv/{key}</code>, <code>PUT /kv/{key}</code> with JSON <code>{"value":"hello"}</code>, and <code>DELETE /kv/{key}</code>.</p>
+ <p><b>Tables:</b> <code>GET /tables</code>, <code>GET /tables/{table}</code>, <code>POST /tables/{table}</code> with a <code>columns</code> array (1–100 columns), <code>POST /tables/{table}/rows</code>, <code>PUT /tables/{table}/rows/{id}</code>, and <code>DELETE /tables/{table}/rows/{id}</code>.</p>
+ <p><b>Example:</b></p>
+ <pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#041421;padding:12px;border-radius:8px">curl -X PUT "https://sendvanta.s-d.us.ci/v1/database/my_app/kv/theme" \
+  -H "Authorization: Bearer $SANDEEP_DATABASE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"value":"dark"}'</pre>
+ <p class="small">Database values are strings in the current key/value API. Keep your database key on your server.</p>
+</div></section>
 <section class="panel" id="storage">
 <div class="eyebrow">TELEGRAM OBJECT STORAGE</div><h2>Storage workspace</h2>
 <p>Keep files in your private Telegram channel. Each file is limited to 20 MB by the Telegram Bot API.</p>
@@ -25,7 +37,14 @@
 <div class="status"><b style="color:var(--cyan)">2. Generate a bucket API key</b><p>Select an existing bucket. This key will only access that bucket. Copy the secret when it appears; it cannot be viewed again.</p><div class="grid"><div class="field"><label>KEY NAME</label><input id="storageKeyName" maxlength="80" placeholder="My application"></div><div class="field"><label>REQUIRED BUCKET</label><select id="storageKeyBucket"><option value="">Create a bucket first</option></select></div></div><div class="actions"><button class="btn primary" id="generateStorageKey" disabled>Generate API key + secret</button></div><div id="storageKeyList" class="small">Loading storage keys…</div><div id="storageGenerated" hidden><div class="field"><label>STORAGE API KEY</label><input id="generatedStorageApiKey" readonly></div><div class="field"><label>STORAGE SECRET — COPY NOW</label><input id="generatedStorageSecret" readonly></div><div class="actions"><button class="btn" id="copyStorageCredentials">Copy both credentials</button></div><p class="small">Keep both values private. The secret is shown only once.</p></div></div>
 <div class="status"><b style="color:var(--cyan)">3. Upload and manage files</b><div class="field"><label>ACTIVE BUCKET</label><select id="bucketSelect"><option value="">Choose a bucket</option></select></div><div class="field"><label>FILE</label><input id="objectFile" type="file"></div><div class="actions"><button class="btn primary" id="uploadObject">Upload file</button><button class="btn" id="refreshObjects">List objects</button><button class="btn" id="refreshBuckets">Refresh buckets</button><button class="btn" id="deleteBucket">Delete empty bucket</button></div><div id="objectList" class="status">Choose a bucket to view objects.</div></div>
 <p class="small">API base: <code>/api/platform/storage</code>. Use <code>X-Storage-API-Key</code> and <code>X-Storage-Secret</code> headers. Upload with <code>PUT /{bucket}/{object-key}</code>; download with GET.</p>
-</section><p class="small">Security: dashboard requests use your existing Sendvanta login session. Database internal authentication is managed privately by Sendvanta. Keep Telegram bot credentials in server-side secrets only.</p></main>
+<div class="status" style="margin-top:18px" id="storageApiDocs">
+ <b style="color:var(--cyan)">Sandeep Storage API documentation</b>
+ <p><b>Base URL:</b> <code>https://sendvanta.s-d.us.ci/api/platform/storage</code></p>
+ <p><b>Credentials:</b> Send both <code>X-Storage-API-Key: sst_live_…</code> and <code>X-Storage-Secret: sssec_live_…</code>. Generate them after creating a bucket. Each key is scoped to its assigned bucket; the secret is displayed once.</p>
+ <p><b>Object operations:</b> List objects in the assigned bucket using the bucket list endpoint; upload/download/delete using the object endpoints described by the storage service. The dashboard upload limit is 20 MB (Telegram Bot API limit).</p>
+ <p><b>Important:</b> Deleting an object through Sendvanta removes its object record. Deleting a Telegram channel message directly can leave the Sendvanta record visible, while the underlying file may no longer be downloadable. Existing records are not automatically cleaned up.</p>
+ <p class="small">Keep both credentials on your backend. Never expose them in browser JavaScript or a public repository.</p>
+</div></section><p class="small">Security: dashboard requests use your existing Sendvanta login session. Database internal authentication is managed privately by Sendvanta. Keep Telegram bot credentials in server-side secrets only.</p></main>
 <script>
 const $=id=>document.getElementById(id);async function api(path,opts={}){const r=await fetch(path,{...opts,headers:{...(opts.headers||{})}});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||"Request failed ("+r.status+")");return d}function show(id,msg){$(id).textContent=msg}
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".panel").forEach(x=>x.classList.toggle("active",x.id===b.dataset.tab))});
