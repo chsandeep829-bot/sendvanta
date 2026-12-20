@@ -37,7 +37,7 @@ async function handleStorage(request, env, user, url) {
   const parts = url.pathname.slice(prefix.length).split("/").filter(Boolean).map(decodeURIComponent);
   try {
     if (parts.length === 0 && request.method === "GET") {
-      const all = await sdb(env, "/v1/kv");
+      const all = await sdb(env, "/v1/kv?prefix=" + enc("sendvanta:storage:" + user.id + ":bucket:"));
       const start = "sendvanta:storage:" + user.id + ":bucket:";
       const buckets = (all || []).filter(x => x.key.startsWith(start) && x.key.endsWith(":info")).map(x => { try { return JSON.parse(x.value); } catch { return null; } }).filter(Boolean);
       return json({ buckets });
@@ -52,7 +52,7 @@ async function handleStorage(request, env, user, url) {
     if (parts.length === 1 && request.method === "DELETE") {
       const name = parts[0]; const key = metaKey(user.id, "bucket:" + name + ":info");
       if (!await readMeta(env, key)) return json({ error: "Bucket not found." }, 404);
-      const all = await sdb(env, "/v1/kv"); const objectPrefix = metaKey(user.id, "object:" + name + ":");
+      const all = await sdb(env, "/v1/kv?prefix=" + enc(metaKey(user.id, "object:" + name + ":"))); const objectPrefix = metaKey(user.id, "object:" + name + ":");
       if ((all || []).some(x => x.key.startsWith(objectPrefix))) return json({ error: "Bucket must be empty before deletion." }, 409);
       await sdb(env, "/v1/kv/" + enc(key), { method: "DELETE" }); return json({ ok: true });
     }
@@ -85,7 +85,7 @@ async function handleStorage(request, env, user, url) {
       }
     }
     if (parts.length === 1 && request.method === "GET") {
-      const bucket = parts[0]; const all = await sdb(env, "/v1/kv"); const objectPrefix = metaKey(user.id, "object:" + bucket + ":");
+      const bucket = parts[0]; const all = await sdb(env, "/v1/kv?prefix=" + enc(metaKey(user.id, "object:" + bucket + ":"))); const objectPrefix = metaKey(user.id, "object:" + bucket + ":");
       const objects = (all || []).filter(x => x.key.startsWith(objectPrefix)).map(x => { try { return JSON.parse(x.value); } catch { return null; } }).filter(Boolean);
       return json({ objects });
     }
@@ -97,7 +97,7 @@ async function handleDatabase(request, env, user, url) {
   const root = "catalog:user:" + user.id + ":database:";
   try {
     if (url.pathname === "/api/platform/database/databases" && request.method === "GET") {
-      const all = await sdb(env, "/v1/kv");
+      const all = await sdb(env, "/v1/kv?prefix=" + enc(root));
       const databases = (all || []).filter(row => row.key.startsWith(root)).map(row => {
         try { return JSON.parse(row.value); } catch { return null; }
       }).filter(Boolean).map(db => ({ name: db.name, id: db.id, created_at: db.created_at, url: new URL("/v1/database/" + encodeURIComponent(db.name), url.origin).toString() }));
