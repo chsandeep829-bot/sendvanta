@@ -38,7 +38,7 @@ async function storageCredentialUser(request, env) {
   const row = await readMeta(env, 'sendvanta:storage:credential:' + apiKey);
   if (!row || row.revoked || !row.user_id || !row.secret_hash) return null;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)));
-  const hash = btoa(String.fromCharCode(...digest)).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  const hash = btoa(String.fromCharCode(...digest)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
   if (hash !== row.secret_hash) return null;
   return { id: row.user_id };
 }
@@ -58,10 +58,10 @@ async function handleStorage(request, env, user, url) {
     if (parts.length === 1 && parts[0] === 'keys' && request.method === 'POST') {
       let body = {}; try { body = await request.json(); } catch { return json({ error: 'Invalid JSON body.' }, 400); }
       const name = String(body.name || 'Storage API key').trim().slice(0, 80) || 'Storage API key';
-      const apiKey = 'sst_live_' + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
-      const secret = 'sssec_live_' + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(48)))).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+      const apiKey = 'sst_live_' + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+      const secret = 'sssec_live_' + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(48)))).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
       const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)));
-      const secretHash = btoa(String.fromCharCode(...digest)).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+      const secretHash = btoa(String.fromCharCode(...digest)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
       const id = crypto.randomUUID();
       const record = { id, name, user_id: user.id, api_key: apiKey, secret_hash: secretHash, created_at: new Date().toISOString(), revoked: false };
       await writeMeta(env, metaKey(user.id, 'credential:' + id), record);
