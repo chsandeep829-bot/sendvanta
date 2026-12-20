@@ -78,7 +78,7 @@ export class SandeepDatabase extends DurableObject {
         return json(tables.map(table => ({
           name: table.name,
           columns: JSON.parse(table.columns_json),
-          row_count: sql.exec("SELECT COUNT(*) AS count FROM sdb_rows WHERE table_name = ?", table.name).one().count
+          row_count: sql.exec("SELECT COUNT(*) AS count FROM sdb_rows WHERE table_name = ?", table.name).toArray()[0].count
         })));
       }
       if (parts.length === 3) {
