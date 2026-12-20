@@ -29,6 +29,8 @@
 <script>
 const $=id=>document.getElementById(id);async function api(path,opts={}){const r=await fetch(path,{...opts,headers:{...(opts.headers||{})}});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||"Request failed ("+r.status+")");return d}function show(id,msg){$(id).textContent=msg}
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".panel").forEach(x=>x.classList.toggle("active",x.id===b.dataset.tab))});
+function openPlatformTab(name){const tab=document.querySelector('[data-tab="'+name+'"]');if(tab)tab.click()}
+if(location.hash==="#database"||location.hash==="#storage")openPlatformTab(location.hash.slice(1));
 async function loadDb(){try{const h=await api("/api/platform/database/health");show("dbStatus",h.message);const d=await api("/api/platform/database/kv");$("kvList").innerHTML=d.items.map(x=>"<div><b>"+esc(x.key)+"</b><pre>"+esc(x.value)+"</pre></div>").join("")||"No records yet."}catch(e){show("dbStatus",e.message);show("kvList","Database unavailable.")}}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 $("saveKv").onclick=async()=>{try{await api("/api/platform/database/kv",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:$("dbKey").value,value:$("dbValue").value})});await loadDb()}catch(e){show("dbStatus",e.message)}};
