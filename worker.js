@@ -359,104 +359,102 @@ async function sendGmailMessage({user, accountId, to, subject, message, htmlMess
 }
 
 
-async function databaseInternalFetch(env, path, init = {}) {
-  if (!env.SANDEEP_DB) throw new Error("Sandeep Database is not deployed.");
-  const stub = env.SANDEEP_DB.get(env.SANDEEP_DB.idFromName("sendvanta-primary"));
+async function databaseInternalFetch(env, databaseId, path, init = {}) {
+  if (!env.SANDEEP_DB) throw new Error("Sandeep Database container binding is unavailable.");
+  const stub = env.SANDEEP_DB.get(env.SANDEEP_DB.idFromName(databaseId));
   return stub.fetch(new Request("http://sandeep-database" + path, init));
+}
+async function controlDb(env, path, init = {}) {
+  return databaseInternalFetch(env, "sendvanta-control-catalog", path, init);
+}
+async function catalogRead(env, key) {
+  const response = await controlDb(env, "/v1/kv/" + encodeURIComponent(key));
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("Database catalog read failed.");
+  const row = await response.json();
+  try { return JSON.parse(row.value); } catch { return null; }
+}
+async function catalogWrite(env, key, value) {
+  const response = await controlDb(env, "/v1/kv/" + encodeURIComponent(key), {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ value: JSON.stringify(value) })
+  });
+  if (!response.ok) throw new Error("Database catalog write failed.");
 }
 
 async function publicDatabaseApi(request, env, url) {
-  const user = await apiKeyUser(request, env);
-  if (!user) return json({ error: "A valid Sendvanta Bearer API key is required." }, 401);
-  const base = "/v1/database";
   let parts;
-  try { parts = url.pathname.slice(base.length).split("/").filter(Boolean).map(decodeURIComponent); }
+  try { parts = url.pathname.slice("/v1/database/".length).split("/").filter(Boolean).map(decodeURIComponent); }
   catch { return json({ error: "Malformed URL path." }, 400); }
-  const prefix = "user:" + user.id + ":";
-  const tablePrefix = "u_" + (await sha256(user.id)).slice(0, 12).replace(/[^A-Za-z0-9]/g, "x") + "_";
-  const tableName = name => tablePrefix + name;
-
+  if (!parts.length) return json({ error: "Database name is required in the URL." }, 400);
+  const databaseName = parts[0];
+  if (!/^[a-z0-9][a-z0-9_-]{1,47}$/.test(databaseName)) return json({ error: "Invalid database name." }, 400);
   try {
-    if (parts.length === 1 && parts[0] === "health" && request.method === "GET") {
-      const response = await databaseInternalFetch(env, "/health");
-      const data = await response.json();
-      return json({ online: response.ok && data.status === "ok", database: data }, response.ok ? 200 : 502);
+    const database = await catalogRead(env, "catalog:database-name:" + databaseName);
+    if (!database) return json({ error: "Database not found." }, 404);
+    const auth = request.headers.get("Authorization") || "";
+    const match = auth.match(/^Bearer (sdb_live_[A-Za-z0-9_-]{32,})$/);
+    if (!match) return json({ error: "A database-specific Sandeep Database API key is required." }, 401);
+    const keyHash = await sha256(match[1]);
+    const keyRecord = await catalogRead(env, "catalog:api-key:" + keyHash);
+    if (!keyRecord || keyRecord.revoked || keyRecord.database_id !== database.id) return json({ error: "Invalid or revoked API key for this database." }, 401);
+    const path = parts.slice(1);
+    const target = (route, init = {}) => databaseInternalFetch(env, "database-" + database.id, route, init);
+    if (path.length === 1 && path[0] === "health" && request.method === "GET") {
+      const response = await target("/health");
+      return new Response(await response.text(), { status: response.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
-    if (parts[0] === "kv" && parts.length === 1 && request.method === "GET") {
-      const response = await databaseInternalFetch(env, "/v1/kv");
-      if (!response.ok) return json({ error: "Database request failed." }, 502);
-      const rows = await response.json();
-      return json({ items: rows.filter(row => row.key.startsWith(prefix)).map(row => ({ key: row.key.slice(prefix.length), value: row.value })) });
+    if (path[0] === "kv" && path.length === 1 && request.method === "GET") {
+      const response = await target("/v1/kv");
+      return new Response(await response.text(), { status: response.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
-    if (parts[0] === "kv" && parts.length === 2) {
-      const key = prefix + parts[1];
-      if (!parts[1] || parts[1].length > 240) return json({ error: "Key must contain 1–240 characters." }, 400);
-      if (request.method === "GET") {
-        const response = await databaseInternalFetch(env, "/v1/kv/" + encodeURIComponent(key));
-        if (response.status === 404) return json({ error: "Key not found." }, 404);
-        if (!response.ok) return json({ error: "Database request failed." }, 502);
-        return json(await response.json());
+    if (path[0] === "kv" && path.length === 2) {
+      const key = path[1];
+      if (!key || key.length > 240) return json({ error: "Key must contain 1–240 characters." }, 400);
+      if (request.method === "GET" || request.method === "DELETE") {
+        const response = await target("/v1/kv/" + encodeURIComponent(key), { method: request.method });
+        return new Response(await response.text(), { status: response.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
       }
       if (request.method === "PUT") {
         const body = await request.json();
         if (typeof body.value !== "string") return json({ error: "value must be a string." }, 400);
-        const response = await databaseInternalFetch(env, "/v1/kv/" + encodeURIComponent(key), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value: body.value }) });
-        return response.ok ? json({ ok: true }) : json({ error: await response.text() }, 502);
-      }
-      if (request.method === "DELETE") {
-        const response = await databaseInternalFetch(env, "/v1/kv/" + encodeURIComponent(key), { method: "DELETE" });
-        return response.status === 404 ? json({ error: "Key not found." }, 404) : response.ok ? json({ ok: true }) : json({ error: "Database request failed." }, 502);
+        const response = await target("/v1/kv/" + encodeURIComponent(key), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        return response.status === 204 ? json({ ok: true }) : new Response(await response.text(), { status: response.status, headers: { "Content-Type": "application/json" } });
       }
     }
-    if (parts[0] === "tables" && parts.length === 1 && request.method === "GET") {
-      const response = await databaseInternalFetch(env, "/v1/tables");
-      if (!response.ok) return json({ error: "Database request failed." }, 502);
-      const tables = await response.json();
-      return json({ tables: tables.filter(t => t.name.startsWith(tablePrefix)).map(t => ({ ...t, name: t.name.slice(tablePrefix.length) })) });
+    if (path[0] === "tables" && path.length === 1 && request.method === "GET") {
+      const response = await target("/v1/tables");
+      return new Response(await response.text(), { status: response.status, headers: { "Content-Type": "application/json" } });
     }
-    if (parts[0] === "tables" && parts.length === 2) {
-      const name = parts[1];
+    if (path[0] === "tables" && path.length === 2) {
+      const name = path[1];
       if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) return json({ error: "Invalid table name." }, 400);
-      const internalName = encodeURIComponent(tableName(name));
+      const route = "/v1/tables/" + encodeURIComponent(name);
+      if (request.method === "GET") {
+        const response = await target(route);
+        return new Response(await response.text(), { status: response.status, headers: { "Content-Type": "application/json" } });
+      }
       if (request.method === "POST") {
         const body = await request.json();
-        if (!Array.isArray(body.columns) || !body.columns.length || body.columns.length > 100 || body.columns.some(c => typeof c !== "string" || !/^[A-Za-z][A-Za-z0-9_]{0,62}$/.test(c))) return json({ error: "Provide 1–100 valid column names." }, 400);
-        const response = await databaseInternalFetch(env, "/v1/tables/" + internalName, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ columns: body.columns }) });
-        return response.ok ? json({ ok: true, name }, 201) : json({ error: await response.text() }, response.status);
-      }
-      if (request.method === "GET") {
-        const response = await databaseInternalFetch(env, "/v1/tables/" + internalName);
-        if (!response.ok) return json({ error: await response.text() }, response.status);
-        const data = await response.json();
-        return json({ ...data, name });
+        if (!Array.isArray(body.columns) || !body.columns.length || body.columns.length > 100) return json({ error: "Provide 1–100 table columns." }, 400);
+        const response = await target(route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        return new Response(await response.text(), { status: response.status, headers: { "Content-Type": "application/json" } });
       }
     }
-    if (parts[0] === "tables" && parts.length === 3 && parts[2] === "rows" && request.method === "POST") {
-      const name = parts[1];
-      if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) return json({ error: "Invalid table name." }, 400);
+    if (path[0] === "tables" && path.length === 3 && path[2] === "rows" && request.method === "POST") {
       const body = await request.json();
-      if (!body.row || typeof body.row !== "object" || Array.isArray(body.row)) return json({ error: "row must be a JSON object." }, 400);
-      const response = await databaseInternalFetch(env, "/v1/tables/" + encodeURIComponent(tableName(name)) + "/rows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) });
-      return json(await response.json(), response.status);
+      const response = await target("/v1/tables/" + encodeURIComponent(path[1]) + "/rows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      return new Response(await response.text(), { status: response.status, headers: { "Content-Type": "application/json" } });
     }
-    if (parts[0] === "tables" && parts.length === 4 && parts[2] === "rows") {
-      const name = parts[1], id = parts[3];
-      if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name) || !/^\d+$/.test(id)) return json({ error: "Invalid table name or row ID." }, 400);
-      const internalPath = "/v1/tables/" + encodeURIComponent(tableName(name)) + "/rows/" + id;
-      if (request.method === "PUT") {
-        const body = await request.json();
-        if (!body.row || typeof body.row !== "object" || Array.isArray(body.row)) return json({ error: "row must be a JSON object." }, 400);
-        const response = await databaseInternalFetch(env, internalPath, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) });
-        return response.status === 204 ? json({ ok: true }) : json({ error: await response.text() }, response.status);
-      }
-      if (request.method === "DELETE") {
-        const response = await databaseInternalFetch(env, internalPath, { method: "DELETE" });
-        return response.status === 204 ? json({ ok: true }) : json({ error: await response.text() }, response.status);
-      }
+    if (path[0] === "tables" && path.length === 4 && path[2] === "rows" && ["PUT","DELETE"].includes(request.method)) {
+      const init = { method: request.method };
+      if (request.method === "PUT") { const body = await request.json(); init.headers = { "Content-Type": "application/json" }; init.body = JSON.stringify(body); }
+      const response = await target("/v1/tables/" + encodeURIComponent(path[1]) + "/rows/" + encodeURIComponent(path[3]), init);
+      return new Response(await response.text(), { status: response.status, headers: { "Content-Type": "application/json" } });
     }
     return json({ error: "Database API endpoint not found." }, 404);
   } catch (error) {
-    return json({ error: error.message || "Database operation failed." }, 502);
+    return json({ error: error.message || "Database request failed." }, 502);
   }
 }
 
