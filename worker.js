@@ -1,3 +1,4 @@
+import { DurableObject } from "cloudflare:workers";
 import { createTursoDb } from "./turso-db.js";
 import { platformServices } from "./services/platform-services.js";
 const COOKIE = "__Host-resend_session";
@@ -1149,3 +1150,52 @@ export default { async fetch(request, env) {
     db?.close();
   }
 } };
+
+
+// Internal container host for the Rust Sandeep Database API.
+export class SandeepDatabaseContainer extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.starting = null;
+  }
+
+  async startAndWaitForPort() {
+    const container = this.ctx.container;
+    if (!container) throw new Error("Sandeep Database container binding is unavailable.");
+    if (!this.env.SDB_API_TOKEN || this.env.SDB_API_TOKEN.length < 32) {
+      throw new Error("SDB_API_TOKEN must be configured as a Worker secret.");
+    }
+    if (!container.running) {
+      container.start({
+        image: container.images.base,
+        instance: "lite",
+        enableInternet: false,
+        env: { SDB_API_TOKEN: this.env.SDB_API_TOKEN }
+      });
+    }
+    const port = container.getTcpPort(8787);
+    for (let attempt = 0; attempt < 60; attempt++) {
+      try {
+        const response = await port.fetch("http://container/health", { signal: AbortSignal.timeout(1000) });
+        await response.body?.cancel();
+        if (response.ok) return;
+      } catch {
+        // The container starts asynchronously; retry readiness checks.
+      }
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    throw new Error("Sandeep Database container did not become ready on port 8787.");
+  }
+
+  async fetch(request) {
+    this.starting ??= this.startAndWaitForPort().finally(() => { this.starting = null; });
+    await this.starting;
+    const url = new URL(request.url);
+    url.protocol = "http:";
+    url.hostname = "container";
+    url.port = "8787";
+    const forwarded = new Request(url, request);
+    forwarded.headers.delete("host");
+    return this.ctx.container.getTcpPort(8787).fetch(forwarded);
+  }
+}
