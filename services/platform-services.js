@@ -9,7 +9,7 @@ async function userTablePrefix(userId) {
   return "u_" + encoded.slice(0, 12).replace(/[^A-Za-z0-9]/g, "x") + "_";
 }
 async function sdb(env, path, init = {}) {
-  if (!env.SANDEEP_DB) throw new Error("Sandeep Database container binding is unavailable. Deploy the Sendvanta Worker with its database container.");
+  if (!env.SANDEEP_DB) throw new Error("Sandeep Database Durable Object binding is unavailable. Deploy the Sendvanta Worker with its SQLite database migration.");
   const stub = env.SANDEEP_DB.get(env.SANDEEP_DB.idFromName("sendvanta-primary"));
   const response = await stub.fetch(new Request("http://sandeep-database" + path, init));
   if (!response.ok) {
