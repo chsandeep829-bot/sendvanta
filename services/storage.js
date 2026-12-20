@@ -26,8 +26,20 @@ async function readMeta(env, key) { const row = await sdb(env, "/v1/kv/" + enc(k
 async function writeMeta(env, key, value) { await sdb(env, "/v1/kv/" + enc(key), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value: JSON.stringify(value) }) }); }
 async function telegram(env, method, body) {
   if (!env.TELEGRAM_BOT_TOKEN) throw new Error("Telegram storage is not configured. Set TELEGRAM_BOT_TOKEN.");
-  const r = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/" + method, body);
-  const d = await r.json();
+  const endpoint = "https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/" + method;
+  let url = endpoint;
+  let options = {};
+  if (body instanceof FormData) {
+    options = { method: "POST", body };
+  } else if (body instanceof URLSearchParams) {
+    url += "?" + body.toString();
+    options = { method: "GET" };
+  } else if (body && typeof body === "object") {
+    options = body;
+  }
+  const r = await fetch(url, options);
+  let d;
+  try { d = await r.json(); } catch { throw new Error("Telegram returned an invalid response."); }
   if (!r.ok || !d.ok) throw new Error(d.description || "Telegram request failed");
   return d.result;
 }
