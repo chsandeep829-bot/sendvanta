@@ -35,30 +35,18 @@
       "head_sampling_rate": 1
     }
   },
-  "containers": [
-    {
-      "class_name": "SandeepDatabaseContainer",
-      "scheduling_policy": "durable_object",
-      "images": {
-        "base": {
-          "dockerfile": "./database/Dockerfile",
-          "build_context": "./database"
-        }
-      }
-    }
-  ],
   "durable_objects": {
     "bindings": [
       {
         "name": "SANDEEP_DB",
-        "class_name": "SandeepDatabaseContainer"
+        "class_name": "SandeepDatabase"
       }
     ]
   },
-  "exports": {
-    "SandeepDatabaseContainer": {
-      "type": "durable-object",
-      "storage": "sqlite"
+  "migrations": [
+    {
+      "tag": "v1-sandeep-database-sqlite",
+      "new_sqlite_classes": ["SandeepDatabase"]
     }
-  }
+  ]
 }
