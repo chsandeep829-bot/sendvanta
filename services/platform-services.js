@@ -2,9 +2,12 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), { status
 const enc = s => encodeURIComponent(s);
 const validName = s => typeof s === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$/.test(s);
 async function sdb(env, path, init = {}) {
-  if (!env.SDB_API_URL || !env.SDB_API_TOKEN) throw new Error("Sandeep Database is not configured. Set SDB_API_URL and SDB_API_TOKEN.");
-  const base = env.SDB_API_URL.replace(/\/+$/, "");
-  const response = await fetch(base + path, { ...init, headers: { Authorization: "Bearer " + env.SDB_API_TOKEN, ...(init.headers || {}) } });
+  if (!env.SANDEEP_DB || !env.SDB_API_TOKEN) throw new Error("Sandeep Database container is not configured. Deploy the container and set SDB_API_TOKEN.");
+  const stub = env.SANDEEP_DB.get(env.SANDEEP_DB.idFromName("sendvanta-primary"));
+  const response = await stub.fetch(new Request("http://sandeep-database" + path, {
+    ...init,
+    headers: { Authorization: "Bearer " + env.SDB_API_TOKEN, ...(init.headers || {}) }
+  }));
   if (!response.ok) {
     const body = await response.text();
     if (response.status === 404) return null;
@@ -88,8 +91,8 @@ async function handleDatabase(request, env, user, url) {
   if (!user) return json({ error: "Sign in to use Sandeep Database." }, 401);
   try {
     if (url.pathname === "/api/platform/database/health" && request.method === "GET") {
-      const r = await fetch(env.SDB_API_URL.replace(/\/+$/, "") + "/health");
-      return json({ online: r.ok, message: (await r.text()).slice(0, 160) }, r.ok ? 200 : 502);
+      const result = await sdb(env, "/health");
+      return json({ online: result?.status === "ok", message: result }, result?.status === "ok" ? 200 : 502);
     }
     if (url.pathname === "/api/platform/database/kv" && request.method === "GET") { const all = await sdb(env, "/v1/kv"); const prefix = "user:" + user.id + ":"; return json({ items: (all || []).filter(x => x.key.startsWith(prefix)).map(x => ({ key: x.key.slice(prefix.length), value: x.value })) }); }
     if (url.pathname === "/api/platform/database/kv" && request.method === "PUT") {
@@ -110,6 +113,15 @@ async function handleDatabase(request, env, user, url) {
     if (parts[0] === "tables" && parts.length === 3 && parts[2] === "rows" && request.method === "POST") {
       const body = await request.json(); if (!body.row || typeof body.row !== "object" || Array.isArray(body.row)) return json({ error: "row must be a JSON object." }, 400);
       return json(await sdb(env, "/v1/tables/" + enc(decodeURIComponent(parts[1])) + "/rows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) }), 201);
+    }
+    if (parts[0] === "tables" && parts.length === 4 && parts[2] === "rows" && /^\d+$/.test(parts[3]) && request.method === "PUT") {
+      const body = await request.json(); if (!body.row || typeof body.row !== "object" || Array.isArray(body.row)) return json({ error: "row must be a JSON object." }, 400);
+      await sdb(env, "/v1/tables/" + enc(decodeURIComponent(parts[1])) + "/rows/" + parts[3], { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) });
+      return json({ ok: true });
+    }
+    if (parts[0] === "tables" && parts.length === 4 && parts[2] === "rows" && /^\d+$/.test(parts[3]) && request.method === "DELETE") {
+      await sdb(env, "/v1/tables/" + enc(decodeURIComponent(parts[1])) + "/rows/" + parts[3], { method: "DELETE" });
+      return json({ ok: true });
     }
     if (parts[0] === "query" && parts.length === 1 && request.method === "POST") {
       const body = await request.json(); if (typeof body.statement !== "string" || !body.statement.trim() || body.statement.length > 100000) return json({ error: "Provide an SDBQL statement (max 100,000 characters)." }, 400);
