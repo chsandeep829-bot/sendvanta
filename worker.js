@@ -807,10 +807,15 @@ async function handle(request, env) {
   }
   if (url.pathname === "/v1/auth/oauth/exchange" && request.method === "POST") {
     let body; try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
-    const km = (request.headers.get("Authorization") || "").match(/^Bearer (sv_auth_[A-Za-z0-9_-]{40,})$/);
-    if (!km) return json({ error: "A valid project API key is required." }, 401);
-    const pk = await env.DB.prepare("SELECT k.id,k.project_id FROM auth_project_keys k WHERE k.key_hash=? AND k.revoked_at IS NULL").bind(await sha256(km[1])).first();
-    if (!pk) return json({ error: "Invalid or revoked project API key." }, 401);
+    const authValue = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    let pk = null;
+    if (/^sv_auth_[A-Za-z0-9_-]{40,}$/.test(authValue)) {
+      pk = await env.DB.prepare("SELECT k.id,k.project_id FROM auth_project_keys k WHERE k.key_hash=? AND k.revoked_at IS NULL").bind(await sha256(authValue)).first();
+    } else if (/^sv_live_[A-Za-z0-9_-]{32,}$/.test(authValue)) {
+      const owner = await apiKeyUser(request, env);
+      if (owner && body.project_id) pk = await env.DB.prepare("SELECT id,project_id FROM auth_projects WHERE id=? AND user_id=?").bind(String(body.project_id), owner.id).first();
+    }
+    if (!pk) return json({ error: "Provide a valid universal Sendvanta API key and an owned project_id, or a valid project API key." }, 401);
     let host; try { const o = new URL(request.headers.get("Origin")); if (o.protocol !== "https:") throw new Error(); host = o.hostname.toLowerCase(); }
     catch { return json({ error: "A valid HTTPS Origin is required." }, 403); }
     const allowed = await env.DB.prepare("SELECT 1 AS ok FROM auth_project_domains WHERE project_id=? AND domain=?").bind(pk.project_id, host).first();
@@ -832,14 +837,23 @@ async function handle(request, env) {
     if (request.method !== "POST") {
       return json({ error:"Method not allowed.", code:"METHOD_NOT_ALLOWED" },405,{ Allow:"POST, OPTIONS" });
     }
+    let body = {};
+    try { body = await request.json(); } catch { return json({ error:"Invalid JSON body." },400); }
     const authHeader = request.headers.get("Authorization") || "";
-    const keyMatch = authHeader.match(/^Bearer (sv_auth_[A-Za-z0-9_-]{40,})$/);
-    if (!keyMatch) return json({ error:"A valid project API key is required." },401);
-    const keyHash = await sha256(keyMatch[1]);
-    const projectKey = await env.DB.prepare(
-      "SELECT k.id,k.project_id,p.name FROM auth_project_keys k JOIN auth_projects p ON p.id=k.project_id WHERE k.key_hash=? AND k.revoked_at IS NULL"
-    ).bind(keyHash).first();
-    if (!projectKey) return json({ error:"Invalid or revoked project API key." },401);
+    const keyMatch = authHeader.match(/^Bearer (sv_auth_[A-Za-z0-9_-]{40,}|sv_live_[A-Za-z0-9_-]{32,})$/);
+    if (!keyMatch) return json({ error:"Provide a universal Sendvanta API key or a project API key." },401);
+    let projectKey = null;
+    if (keyMatch[1].startsWith("sv_auth_")) {
+      projectKey = await env.DB.prepare(
+        "SELECT k.id,k.project_id,p.name FROM auth_project_keys k JOIN auth_projects p ON p.id=k.project_id WHERE k.key_hash=? AND k.revoked_at IS NULL"
+      ).bind(await sha256(keyMatch[1])).first();
+    } else {
+      const owner = await apiKeyUser(request, env);
+      if (owner && body.project_id) projectKey = await env.DB.prepare(
+        "SELECT NULL AS id,id AS project_id,name FROM auth_projects WHERE id=? AND user_id=?"
+      ).bind(String(body.project_id), owner.id).first();
+    }
+    if (!projectKey) return json({ error:"Invalid key or project_id is not owned by this Sendvanta account." },401);
     const origin = request.headers.get("Origin");
     if (!origin) return json({ error:"Origin header is required." },403);
     let originHost;
@@ -847,9 +861,7 @@ async function handle(request, env) {
     catch { return json({ error:"A valid HTTPS application origin is required." },403); }
     const allowed = await env.DB.prepare("SELECT 1 AS ok FROM auth_project_domains WHERE project_id=? AND domain=?").bind(projectKey.project_id,originHost).first();
     if (!allowed) return json({ error:"This application domain is not authorized for the project." },403);
-    await env.DB.prepare("UPDATE auth_project_keys SET last_used_at=? WHERE id=?").bind(now,projectKey.id).run();
-    let body = {};
-    try { body = await request.json(); } catch { return json({ error:"Invalid JSON body." },400); }
+    if (projectKey.id) await env.DB.prepare("UPDATE auth_project_keys SET last_used_at=? WHERE id=?").bind(now,projectKey.id).run();
     const action = url.pathname.slice("/v1/auth/".length);
     if (!["signup","login","session","logout"].includes(action)) return json({ error:"Authentication endpoint not found.", code:"NOT_FOUND" },404);
     if (action === "logout") {
