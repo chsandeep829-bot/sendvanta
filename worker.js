@@ -431,17 +431,20 @@ async function publicDatabaseApi(request, env, url) {
         return json({ ...data, name });
       }
     }
+    if (parts[0] === "tables" && parts.length === 3 && parts[2] === "rows" && request.method === "POST") {
+      const name = parts[1];
+      if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) return json({ error: "Invalid table name." }, 400);
+      const body = await request.json();
+      if (!body.row || typeof body.row !== "object" || Array.isArray(body.row)) return json({ error: "row must be a JSON object." }, 400);
+      const response = await databaseInternalFetch(env, "/v1/tables/" + encodeURIComponent(tableName(name)) + "/rows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) });
+      return json(await response.json(), response.status);
+    }
     if (parts[0] === "tables" && parts.length === 4 && parts[2] === "rows") {
       const name = parts[1], id = parts[3];
       if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name) || !/^\d+$/.test(id)) return json({ error: "Invalid table name or row ID." }, 400);
-      const body = request.method === "POST" || request.method === "PUT" ? await request.json() : null;
       const internalPath = "/v1/tables/" + encodeURIComponent(tableName(name)) + "/rows/" + id;
-      if (request.method === "POST") {
-        if (!body.row || typeof body.row !== "object" || Array.isArray(body.row)) return json({ error: "row must be a JSON object." }, 400);
-        const response = await databaseInternalFetch(env, "/v1/tables/" + encodeURIComponent(tableName(name)) + "/rows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) });
-        return json(await response.json(), response.status);
-      }
       if (request.method === "PUT") {
+        const body = await request.json();
         if (!body.row || typeof body.row !== "object" || Array.isArray(body.row)) return json({ error: "row must be a JSON object." }, 400);
         const response = await databaseInternalFetch(env, internalPath, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) });
         return response.status === 204 ? json({ ok: true }) : json({ error: await response.text() }, response.status);
@@ -1213,7 +1216,7 @@ export default { async fetch(request, env) {
   const isProjectAuthApi = routePath.startsWith("/v1/auth/");
   const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Authorization, Content-Type",
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin"
