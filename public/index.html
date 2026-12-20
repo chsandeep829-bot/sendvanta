@@ -607,55 +607,46 @@ if (!response.ok) {
  <article class="card section"><h2 class="section-title">Contact list</h2><div id="contactList" class="empty">Loading contacts…</div></article>
 </section>
 <section class="page" id="unifiedApi">
- <div class="heading"><div><div class="eyebrow">DEVELOPER PLATFORM / ALL FOUR SERVICES</div><h1>One API. Four services.</h1><p class="sub">A single Sendvanta HTTPS base domain and one documentation hub for Authentication, Email, Database and Storage.</p></div></div>
+ <div class="heading"><div><div class="eyebrow">DEVELOPER PLATFORM / ONE GATEWAY</div><h1>All-in-1 API</h1><p class="sub">One base URL and one universal Sendvanta API key for Authentication, Email, Database and Storage.</p></div></div>
  <article class="card section">
-  <h2 class="section-title">API connection overview</h2>
-  <p class="hint">All four services are available through the same Sendvanta domain. Each service keeps its own credential type and permissions; there is not one shared master key. Create credentials in the relevant service dashboard and keep secret keys on your backend.</p>
-  <pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#092238;color:#dff8ff;padding:14px;border-radius:9px">Base URL: https://sendvanta.s-d.us.ci</pre>
-  <div class="tablewrap"><table class="table"><thead><tr><th>Service</th><th>Credential</th><th>Main endpoint</th></tr></thead><tbody>
-   <tr><td>Authentication</td><td><code>sv_auth_…</code> project key</td><td><code>/v1/auth/…</code></td></tr>
-   <tr><td>Email</td><td><code>sv_live_…</code> Email API key</td><td><code>POST /v1/emails</code></td></tr>
-   <tr><td>Database</td><td><code>sdb_live_…</code> database-specific key</td><td><code>/v1/database/{database}/…</code></td></tr>
-   <tr><td>Storage</td><td><code>sst_live_…</code> API key + <code>sssec_live_…</code> secret</td><td><code>/api/platform/storage/…</code></td></tr>
+  <h2 class="section-title">One connection for all four services</h2>
+  <p class="hint">Create one universal API key in Email → API keys. The existing <code>sv_live_…</code> key now authenticates the unified gateway across all four services. Revoke it from the API keys page to disable access. Database-specific and Storage-specific credentials remain supported for older integrations, but are not required when using the unified API.</p>
+  <pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#092238;color:#dff8ff;padding:14px;border-radius:9px">Base URL: https://sendvanta.s-d.us.ci
+Header:   Authorization: Bearer sv_live_YOUR_UNIVERSAL_API_KEY
+Content-Type: application/json</pre>
+  <div class="tablewrap"><table class="table"><thead><tr><th>Service</th><th>Unified endpoint</th><th>What it does</th></tr></thead><tbody>
+   <tr><td>Authentication</td><td><code>/v1/auth/me</code></td><td>Validate key and identify its Sendvanta owner; project OAuth remains available.</td></tr>
+   <tr><td>Email</td><td><code>/v1/email</code></td><td>Send email using the owner's connected Gmail account.</td></tr>
+   <tr><td>Database</td><td><code>/v1/database/{database}/…</code></td><td>Read and write databases owned by the key owner.</td></tr>
+   <tr><td>Storage</td><td><code>/v1/storage/…</code></td><td>Create buckets and upload, list, download or delete objects.</td></tr>
   </tbody></table></div>
  </article>
  <article class="card section">
-  <h2 class="section-title">1. Authentication API</h2>
-  <p>Use a project key created under Authentication → Projects. The browser SDK is available at <code>/sendvanta-auth.js</code>. The project key identifies a project and is publishable; for higher assurance, proxy calls through your backend.</p>
-  <pre>Authorization: Bearer sv_auth_YOUR_PROJECT_KEY
-Content-Type: application/json
+  <h2 class="section-title">1. Authentication</h2>
+  <p>Use the universal key to validate the connection and get the key owner's account profile:</p>
+  <pre>GET /v1/auth/me
+Authorization: Bearer sv_live_YOUR_UNIVERSAL_API_KEY
 
-POST /v1/auth/signup
-{"email":"person@example.com","password":"strong-password","name":"Person"}
-
-POST /v1/auth/login
-{"email":"person@example.com","password":"strong-password"}
-
-POST /v1/auth/session
-{"token":"USER_SESSION_TOKEN"}
-
-POST /v1/auth/logout
-{"token":"USER_SESSION_TOKEN"}</pre>
-  <p>OAuth start routes: <code>GET /v1/auth/oauth/google?project_id=…&amp;redirect_uri=…</code> and <code>GET /v1/auth/oauth/github?project_id=…&amp;redirect_uri=…</code>. Exchange the returned one-time code using <code>POST /v1/auth/oauth/exchange</code> with <code>{"code":"ONE_TIME_CODE"}</code>. The redirect hostname must be HTTPS and allowlisted in that project.</p>
-  <p class="hint">Full setup and SDK examples: <a href="https://github.com/chsandeep829-bot/sendvanta/blob/main/AUTHENTICATION.md" target="_blank" rel="noopener">Authentication documentation</a>.</p>
+Response:
+{"user":{"id":"USER_ID","email":"you@example.com","name":"Your name","picture":null}}</pre>
+  <p>Project-based end-user authentication is also available through the existing <code>/v1/auth/</code> endpoints. OAuth start routes are <code>GET /v1/auth/oauth/google?project_id=…&amp;redirect_uri=…</code> and <code>GET /v1/auth/oauth/github?project_id=…&amp;redirect_uri=…</code>; those use the project's configured OAuth settings and allowlisted HTTPS redirect domain.</p>
+  <p class="hint">Project SDK and end-user sign-up/login details: <a href="https://github.com/chsandeep829-bot/sendvanta/blob/main/AUTHENTICATION.md" target="_blank" rel="noopener">Authentication documentation</a>.</p>
  </article>
  <article class="card section">
-  <h2 class="section-title">2. Email API</h2>
-  <p>Use an Email API key created under Email → Email API. Keep this key server-side. A Gmail mailbox must already be connected to the Sendvanta account that owns the key.</p>
-  <pre>POST /v1/emails
-Authorization: Bearer sv_live_YOUR_EMAIL_API_KEY
+  <h2 class="section-title">2. Email</h2>
+  <p>Send through the same universal key. The account must have a Gmail mailbox connected in Sendvanta.</p>
+  <pre>POST /v1/email
+Authorization: Bearer sv_live_YOUR_UNIVERSAL_API_KEY
 Content-Type: application/json
 
 {"to":"customer@example.com","subject":"Hello","text":"Sent with Sendvanta."}</pre>
-  <p>Template requests can use <code>template_key</code> and <code>variables</code>; private saved templates can use <code>template_id</code>. Optionally specify <code>account_id</code> to choose a connected mailbox.</p>
-  <p><button class="btn dark" type="button" onclick="go('api');loadApiKeys()">Open Email API keys &amp; full documentation →</button></p>
+  <p>Existing <code>POST /v1/emails</code> remains compatible. Optional fields include <code>account_id</code>, <code>template_key</code> and <code>variables</code>.</p>
  </article>
  <article class="card section">
-  <h2 class="section-title">3. Database API</h2>
-  <p>Create a database and generate its database-specific key under Database → Sandeep Database. Each key is limited to its database. Replace <code>{database}</code> with the database name shown in your dashboard.</p>
+  <h2 class="section-title">3. Database</h2>
+  <p>Create a database in the Database workspace, then use its name with the same universal key. The key can access only databases owned by its Sendvanta account.</p>
   <pre>Base: https://sendvanta.s-d.us.ci/v1/database/{database}
-Authorization: Bearer sdb_live_YOUR_DATABASE_KEY
-Content-Type: application/json
+Authorization: Bearer sv_live_YOUR_UNIVERSAL_API_KEY
 
 GET    /health
 GET    /kv
@@ -664,31 +655,58 @@ PUT    /kv/{key}       {"value":"hello"}
 DELETE /kv/{key}
 GET    /tables
 GET    /tables/{table}
-POST   /tables/{table}       {"columns":[...]}
-POST   /tables/{table}/rows  {"...":"..."}
-PUT    /tables/{table}/rows/{id}  {"...":"..."}
+POST   /tables/{table}
+POST   /tables/{table}/rows
+PUT    /tables/{table}/rows/{id}
 DELETE /tables/{table}/rows/{id}</pre>
-  <p>Key/value values must be strings. Table creation accepts 1–100 column definitions. All database data is isolated to the database owner and database key.</p>
-  <p><a href="/platform.html#database">Open Database workspace and documentation →</a></p>
+  <p>Values in the key/value API are strings. Existing database-specific <code>sdb_live_…</code> keys continue to work.</p>
+  <p><a href="/platform.html#database">Open Database workspace →</a></p>
  </article>
  <article class="card section">
-  <h2 class="section-title">4. Storage API</h2>
-  <p>Create a bucket and generate a bucket-scoped API key + secret under Storage → Sandeep Storage. Both credentials are required. A key can access only its assigned bucket.</p>
-  <pre>Base: https://sendvanta.s-d.us.ci/api/platform/storage
-X-Storage-API-Key: sst_live_YOUR_STORAGE_KEY
-X-Storage-Secret: sssec_live_YOUR_STORAGE_SECRET
+  <h2 class="section-title">4. Storage</h2>
+  <p>Use the same universal key; no Storage API key + secret pair is required for these unified routes. Create a bucket first.</p>
+  <pre>Base: https://sendvanta.s-d.us.ci/v1/storage
+Authorization: Bearer sv_live_YOUR_UNIVERSAL_API_KEY
 
+GET    /                         List buckets
+POST   /                         Create bucket {"name":"assets"}
 GET    /{bucket}                 List objects
-PUT    /{bucket}/{object-key}    Upload file (raw request body)
+DELETE /{bucket}                 Delete an empty bucket
+PUT    /{bucket}/{object-key}    Upload raw file bytes
 GET    /{bucket}/{object-key}    Download file
 DELETE /{bucket}/{object-key}    Delete object metadata</pre>
-  <p>Uploads are limited to 20 MB by the Telegram Bot API. Object keys are derived from the path; send the file bytes as the request body and set <code>Content-Type</code>. Deleting an object through this API removes its Sendvanta metadata; it does not promise deletion of the original Telegram channel message.</p>
-  <p><a href="/platform.html#storage">Open Storage workspace and documentation →</a></p>
+  <p>Set <code>Content-Type</code> for uploads. The Telegram Bot API limit is 20 MB. Existing <code>/api/platform/storage</code> routes and bucket-scoped <code>sst_live_…</code> + <code>sssec_live_…</code> credentials remain compatible.</p>
+  <p><a href="/platform.html#storage">Open Storage workspace →</a></p>
  </article>
  <article class="card section">
-  <h2 class="section-title">Security and response handling</h2>
-  <ul><li>Use HTTPS for every request.</li><li>Never commit Email, Database or Storage secret credentials to a public repository or expose them in browser code.</li><li>Authentication project keys are publishable identifiers, not substitutes for server secrets.</li><li>Do not mix credential types between services; each service validates its own key and scope.</li><li>Handle non-2xx responses and JSON <code>error</code> messages in your application.</li></ul>
-  <p class="hint">This documentation describes the current Sendvanta routes and credential model. It does not create a new universal key or combine service permissions.</p>
+  <h2 class="section-title">Example: one key across services</h2>
+  <pre>const BASE = "https://sendvanta.s-d.us.ci";
+const headers = {
+  "Authorization": "Bearer " + process.env.SENDVANTA_API_KEY,
+  "Content-Type": "application/json"
+};
+
+// Authentication
+const me = await fetch(BASE + "/v1/auth/me", { headers });
+
+// Email
+const email = await fetch(BASE + "/v1/email", {
+  method: "POST", headers,
+  body: JSON.stringify({to:"customer@example.com",subject:"Hello",text:"Hi!"})
+});
+
+// Database
+const db = await fetch(BASE + "/v1/database/my_app/kv/theme", {
+  method: "PUT", headers, body: JSON.stringify({value:"dark"})
+});
+
+// Storage upload (send file bytes as the request body)
+const file = await fetch(BASE + "/v1/storage/assets/logo.png", {
+  method: "PUT",
+  headers: {...headers, "Content-Type":"image/png"},
+  body: imageBytes
+});</pre>
+  <ul><li>Use HTTPS and keep the universal key on your server; never expose it in browser code.</li><li>The same key inherits the account owner's access. Revoking it disables unified API access.</li><li>Database ownership is checked; Storage metadata remains inside Sendvanta and file bytes remain in your Telegram channel.</li><li>All endpoints return HTTP status codes and JSON errors, except successful Storage downloads which return file bytes.</li></ul>
  </article>
 </section>
 </main>
