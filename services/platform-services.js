@@ -31,11 +31,51 @@ async function telegram(env, method, body) {
   if (!r.ok || !d.ok) throw new Error(d.description || "Telegram request failed");
   return d.result;
 }
+async function storageCredentialUser(request, env) {
+  const apiKey = request.headers.get('X-Storage-API-Key') || '';
+  const secret = request.headers.get('X-Storage-Secret') || '';
+  if (!apiKey || !secret || !/^sst_live_[A-Za-z0-9_-]{32,}$/.test(apiKey)) return null;
+  const row = await readMeta(env, 'sendvanta:storage:credential:' + apiKey);
+  if (!row || row.revoked || !row.user_id || !row.secret_hash) return null;
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)));
+  const hash = btoa(String.fromCharCode(...digest)).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  if (hash !== row.secret_hash) return null;
+  return { id: row.user_id };
+}
 async function handleStorage(request, env, user, url) {
-  if (!user) return json({ error: "Sign in to use Sandeep Storage." }, 401);
+  if (!user) user = await storageCredentialUser(request, env);
+  if (!user) return json({ error: 'Sign in or provide valid X-Storage-API-Key and X-Storage-Secret headers.' }, 401);
   const prefix = "/api/platform/storage";
   const parts = url.pathname.slice(prefix.length).split("/").filter(Boolean).map(decodeURIComponent);
   try {
+    if (parts.length === 1 && parts[0] === 'keys' && request.method === 'GET') {
+      const all = await sdb(env, '/v1/kv?prefix=' + enc('sendvanta:storage:' + user.id + ':credential:'));
+      const start = 'sendvanta:storage:' + user.id + ':credential:';
+      const keys = (all || []).filter(x => x.key.startsWith(start)).map(x => { try { const k = JSON.parse(x.value); return { id: k.id, name: k.name, api_key: k.api_key, created_at: k.created_at, revoked: !!k.revoked }; } catch { return null; } }).filter(Boolean);
+      return json({ keys });
+    }
+    if (parts.length === 1 && parts[0] === 'keys' && request.method === 'POST') {
+      let body = {}; try { body = await request.json(); } catch { return json({ error: 'Invalid JSON body.' }, 400); }
+      const name = String(body.name || 'Storage API key').trim().slice(0, 80) || 'Storage API key';
+      const apiKey = 'sst_live_' + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+      const secret = 'sssec_live_' + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(48)))).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)));
+      const secretHash = btoa(String.fromCharCode(...digest)).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+      const id = crypto.randomUUID();
+      const record = { id, name, user_id: user.id, api_key: apiKey, secret_hash: secretHash, created_at: new Date().toISOString(), revoked: false };
+      await writeMeta(env, metaKey(user.id, 'credential:' + id), record);
+      await writeMeta(env, 'sendvanta:storage:credential:' + apiKey, record);
+      return json({ key: { id, name, api_key: apiKey, storage_secret: secret, created_at: record.created_at }, warning: 'Save the Storage Secret now. It cannot be displayed again.' }, 201);
+    }
+    if (parts.length === 2 && parts[0] === 'keys' && request.method === 'DELETE') {
+      const id = parts[1];
+      const record = await readMeta(env, metaKey(user.id, 'credential:' + id));
+      if (!record || record.revoked) return json({ error: 'Active storage key not found.' }, 404);
+      record.revoked = true;
+      await writeMeta(env, metaKey(user.id, 'credential:' + id), record);
+      await writeMeta(env, 'sendvanta:storage:credential:' + record.api_key, record);
+      return json({ ok: true });
+    }
     if (parts.length === 0 && request.method === "GET") {
       const all = await sdb(env, "/v1/kv?prefix=" + enc("sendvanta:storage:" + user.id + ":bucket:"));
       const start = "sendvanta:storage:" + user.id + ":bucket:";
