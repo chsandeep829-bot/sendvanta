@@ -175,8 +175,9 @@ The authenticated dashboard endpoints include:
 - `GET /api/platform/database/health`
 - `GET /api/platform/database/kv`
 - `PUT /api/platform/database/kv` with `{"key":"name","value":"text"}`
-- `GET/POST /api/platform/database/tables`
-- `GET/POST /api/platform/database/tables/:name`
+- `GET /api/platform/database/tables`
+- `POST /api/platform/database/tables/:name` with `{"columns":["name","email"]}`
+- `GET /api/platform/database/tables/:name`
 - `POST /api/platform/database/tables/:name/rows`
 - `PUT/DELETE /api/platform/database/tables/:name/rows/:id`
 
