@@ -11,4 +11,4 @@ USER sdb
 ENV SDB_API_TOKEN=""
 EXPOSE 8787
 VOLUME ["/var/lib/sandeep-db"]
-CMD ["sandeep-database", "--db", "/var/lib/sandeep-db/main.sdb", "serve", "--bind", "0.0.0.0:8787"]
+CMD ["sdb", "--db", "/var/lib/sandeep-db/main.sdb", "serve", "--bind", "0.0.0.0:8787"]
