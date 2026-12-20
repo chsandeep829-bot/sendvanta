@@ -358,11 +358,110 @@ async function sendGmailMessage({user, accountId, to, subject, message, htmlMess
   return { id, provider_message_id: providerMessageId, account_id: accountId, sent_24h: count, limit: ACCOUNT_DAILY_CAP };
 }
 
+
+async function databaseInternalFetch(env, path, init = {}) {
+  if (!env.SANDEEP_DB) throw new Error("Sandeep Database is not deployed.");
+  const stub = env.SANDEEP_DB.get(env.SANDEEP_DB.idFromName("sendvanta-primary"));
+  return stub.fetch(new Request("http://sandeep-database" + path, init));
+}
+
+async function publicDatabaseApi(request, env, url) {
+  const user = await apiKeyUser(request, env);
+  if (!user) return json({ error: "A valid Sendvanta Bearer API key is required." }, 401);
+  const base = "/v1/database";
+  let parts;
+  try { parts = url.pathname.slice(base.length).split("/").filter(Boolean).map(decodeURIComponent); }
+  catch { return json({ error: "Malformed URL path." }, 400); }
+  const prefix = "user:" + user.id + ":";
+  const tablePrefix = "u_" + (await sha256(user.id)).slice(0, 12).replace(/[^A-Za-z0-9]/g, "x") + "_";
+  const tableName = name => tablePrefix + name;
+
+  try {
+    if (parts.length === 1 && parts[0] === "health" && request.method === "GET") {
+      const response = await databaseInternalFetch(env, "/health");
+      const data = await response.json();
+      return json({ online: response.ok && data.status === "ok", database: data }, response.ok ? 200 : 502);
+    }
+    if (parts[0] === "kv" && parts.length === 1 && request.method === "GET") {
+      const response = await databaseInternalFetch(env, "/v1/kv");
+      if (!response.ok) return json({ error: "Database request failed." }, 502);
+      const rows = await response.json();
+      return json({ items: rows.filter(row => row.key.startsWith(prefix)).map(row => ({ key: row.key.slice(prefix.length), value: row.value })) });
+    }
+    if (parts[0] === "kv" && parts.length === 2) {
+      const key = prefix + parts[1];
+      if (!parts[1] || parts[1].length > 240) return json({ error: "Key must contain 1–240 characters." }, 400);
+      if (request.method === "GET") {
+        const response = await databaseInternalFetch(env, "/v1/kv/" + encodeURIComponent(key));
+        if (response.status === 404) return json({ error: "Key not found." }, 404);
+        if (!response.ok) return json({ error: "Database request failed." }, 502);
+        return json(await response.json());
+      }
+      if (request.method === "PUT") {
+        const body = await request.json();
+        if (typeof body.value !== "string") return json({ error: "value must be a string." }, 400);
+        const response = await databaseInternalFetch(env, "/v1/kv/" + encodeURIComponent(key), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value: body.value }) });
+        return response.ok ? json({ ok: true }) : json({ error: await response.text() }, 502);
+      }
+      if (request.method === "DELETE") {
+        const response = await databaseInternalFetch(env, "/v1/kv/" + encodeURIComponent(key), { method: "DELETE" });
+        return response.status === 404 ? json({ error: "Key not found." }, 404) : response.ok ? json({ ok: true }) : json({ error: "Database request failed." }, 502);
+      }
+    }
+    if (parts[0] === "tables" && parts.length === 1 && request.method === "GET") {
+      const response = await databaseInternalFetch(env, "/v1/tables");
+      if (!response.ok) return json({ error: "Database request failed." }, 502);
+      const tables = await response.json();
+      return json({ tables: tables.filter(t => t.name.startsWith(tablePrefix)).map(t => ({ ...t, name: t.name.slice(tablePrefix.length) })) });
+    }
+    if (parts[0] === "tables" && parts.length === 2) {
+      const name = parts[1];
+      if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) return json({ error: "Invalid table name." }, 400);
+      const internalName = encodeURIComponent(tableName(name));
+      if (request.method === "POST") {
+        const body = await request.json();
+        if (!Array.isArray(body.columns) || !body.columns.length || body.columns.length > 100 || body.columns.some(c => typeof c !== "string" || !/^[A-Za-z][A-Za-z0-9_]{0,62}$/.test(c))) return json({ error: "Provide 1–100 valid column names." }, 400);
+        const response = await databaseInternalFetch(env, "/v1/tables/" + internalName, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ columns: body.columns }) });
+        return response.ok ? json({ ok: true, name }, 201) : json({ error: await response.text() }, response.status);
+      }
+      if (request.method === "GET") {
+        const response = await databaseInternalFetch(env, "/v1/tables/" + internalName);
+        if (!response.ok) return json({ error: await response.text() }, response.status);
+        const data = await response.json();
+        return json({ ...data, name });
+      }
+    }
+    if (parts[0] === "tables" && parts.length === 4 && parts[2] === "rows") {
+      const name = parts[1], id = parts[3];
+      if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name) || !/^\d+$/.test(id)) return json({ error: "Invalid table name or row ID." }, 400);
+      const body = request.method === "POST" || request.method === "PUT" ? await request.json() : null;
+      const internalPath = "/v1/tables/" + encodeURIComponent(tableName(name)) + "/rows/" + id;
+      if (request.method === "POST") {
+        if (!body.row || typeof body.row !== "object" || Array.isArray(body.row)) return json({ error: "row must be a JSON object." }, 400);
+        const response = await databaseInternalFetch(env, "/v1/tables/" + encodeURIComponent(tableName(name)) + "/rows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) });
+        return json(await response.json(), response.status);
+      }
+      if (request.method === "PUT") {
+        if (!body.row || typeof body.row !== "object" || Array.isArray(body.row)) return json({ error: "row must be a JSON object." }, 400);
+        const response = await databaseInternalFetch(env, internalPath, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: body.row }) });
+        return response.status === 204 ? json({ ok: true }) : json({ error: await response.text() }, response.status);
+      }
+      if (request.method === "DELETE") {
+        const response = await databaseInternalFetch(env, internalPath, { method: "DELETE" });
+        return response.status === 204 ? json({ ok: true }) : json({ error: await response.text() }, response.status);
+      }
+    }
+    return json({ error: "Database API endpoint not found." }, 404);
+  } catch (error) {
+    return json({ error: error.message || "Database operation failed." }, 502);
+  }
+}
+
 async function handle(request, env) {
   const platformUrl = new URL(request.url);
   if (platformUrl.pathname.startsWith("/api/platform/")) return platformServices(request, env, await sessionUser(request, env), platformUrl);
   const url = new URL(request.url);
-  if (url.pathname === "/v1/emails/") url.pathname = "/v1/emails";
+  if (url.pathname.startsWith("/v1/database/")) return publicDatabaseApi(request, env, url);  if (url.pathname === "/v1/emails/") url.pathname = "/v1/emails";
   const redirectUri = url.origin + "/auth/google/callback";
   const now = Math.floor(Date.now() / 1000);
 
@@ -1110,6 +1209,7 @@ export default { async fetch(request, env) {
   const requestUrl = new URL(request.url);
   const routePath = requestUrl.pathname.replace(/\/+$/, "") || "/";
   const isEmailsApi = routePath === "/v1/emails";
+  const isDatabaseApi = routePath.startsWith("/v1/database/");
   const isProjectAuthApi = routePath.startsWith("/v1/auth/");
   const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
@@ -1118,7 +1218,7 @@ export default { async fetch(request, env) {
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin"
   };
-  if ((isEmailsApi || isProjectAuthApi) && request.method === "OPTIONS") {
+  if ((isEmailsApi || isProjectAuthApi || isDatabaseApi) && request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
   let db;
@@ -1128,9 +1228,9 @@ export default { async fetch(request, env) {
       ? new Request(new URL(routePath + requestUrl.search, requestUrl), request)
       : request;
     const response = await handle(normalizedRequest, { ...env, DB: db });
-    if (isEmailsApi || isProjectAuthApi) {
+    if (isEmailsApi || isProjectAuthApi || isDatabaseApi) {
       const headers = new Headers(response.headers);
-      const appliedCors = isProjectAuthApi ? { ...corsHeaders, "Access-Control-Allow-Origin": request.headers.get("Origin") || "null" } : corsHeaders;
+      const appliedCors = (isProjectAuthApi || isDatabaseApi) ? { ...corsHeaders, "Access-Control-Allow-Origin": request.headers.get("Origin") || "null" } : corsHeaders;
       for (const [name, value] of Object.entries(appliedCors)) headers.set(name, value);
       if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json; charset=utf-8");
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
@@ -1139,9 +1239,9 @@ export default { async fetch(request, env) {
   } catch (error) {
     console.error("request_failed", { message: error?.message || "unknown", path: requestUrl.pathname });
     const response = json({ error: "Internal server error.", code: "INTERNAL_ERROR" }, 500);
-    if (isEmailsApi || isProjectAuthApi) {
+    if (isEmailsApi || isProjectAuthApi || isDatabaseApi) {
       const headers = new Headers(response.headers);
-      const appliedCors = isProjectAuthApi ? { ...corsHeaders, "Access-Control-Allow-Origin": request.headers.get("Origin") || "null" } : corsHeaders;
+      const appliedCors = (isProjectAuthApi || isDatabaseApi) ? { ...corsHeaders, "Access-Control-Allow-Origin": request.headers.get("Origin") || "null" } : corsHeaders;
       for (const [name, value] of Object.entries(appliedCors)) headers.set(name, value);
       return new Response(response.body, { status: 500, headers });
     }
